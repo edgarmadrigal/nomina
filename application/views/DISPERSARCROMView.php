@@ -50,15 +50,7 @@
                                                         </button>
                                             </div>
                                     </div>
-                                    <div class="col-2">
-                                        <div class="form-group">
-                                                        <label style="font-weight: bold!important;"> &nbsp; </label><br> 
-                                                        <a id="descargar" class="btn btn-info"  href="<?= htmlspecialchars(rtrim(parse_url(base_url(), PHP_URL_PATH), "/")) ?>/DISPERSARCROM.txt" download>
-                                                            <i class="fa fa-download"></i> Descargar fichero
-                                                        </a>
-                                            </div>
-                                    </div>
-                                </div> 
+                                </div>
                                 <div class="row">
                                     <div class="col-12" style="text-align: -webkit-center;">
                                         <center>
