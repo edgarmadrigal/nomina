@@ -419,6 +419,63 @@
                 </div>
             </nav>
         </header>
+        <?php
+        // AVISO 2026-12-01: cambio de IP pública. Solo a quien entra al sistema por la dirección VIEJA
+        // (http://177.244.42.94...), hasta el 15/12/2026. La nueva sale de dbo.ConfigSistema 'ip_publica_nueva'.
+        $hostPedido = isset($_SERVER['HTTP_HOST']) ? strtolower($_SERVER['HTTP_HOST']) : '';
+        $entraPorIpVieja = strpos($hostPedido, '177.244.42.94') === 0;
+        $ipNueva = null;
+        if ($entraPorIpVieja && date('Y-m-d') <= '2026-12-15') {
+            try {
+                $cfgIp = array();
+                foreach ($CIsup->db->query("SELECT clave, valor FROM dbo.ConfigSistema WHERE clave IN ('ip_publica', 'ip_publica_nueva')")->result_array() as $f)
+                    $cfgIp[$f['clave']] = $f['valor'];
+                if (!empty($cfgIp['ip_publica_nueva']) && filter_var($cfgIp['ip_publica_nueva'], FILTER_VALIDATE_IP))
+                    $ipNueva = $cfgIp['ip_publica_nueva'];
+            } catch (Exception $e) {}
+        }
+        if ($ipNueva):
+            $urlNueva = 'http://' . $ipNueva . ':8087/nomina';
+        ?>
+        <div id="avisoIpNueva" style="display:none;">
+            <i class="fa fa-exclamation-triangle"></i>
+            <span><b>¡Importante!</b> <b>Hoy</b> se desconecta esta dirección (177.244.42.94) para entrar al sistema desde fuera.
+                Desde ahora entra por <b><a href="<?php echo htmlspecialchars($urlNueva); ?>" target="_blank"><?php echo htmlspecialchars($urlNueva); ?></a></b>
+                — guárdala en tus favoritos.</span>
+            <button type="button" class="btn btn-sm btn-light" id="avisoIpCopiar"><i class="fa fa-copy"></i> Copiar</button>
+            <button type="button" class="btn btn-sm btn-dark" id="avisoIpCerrar">Entendido</button>
+        </div>
+        <style>
+            #avisoIpNueva { position: fixed; left: 0; right: 0; bottom: 0; z-index: 99990; background: #ff9800; color: #212121;
+                            padding: 10px 16px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+                            font-size: 15px; box-shadow: 0 -2px 8px rgba(0,0,0,.25); }
+            #avisoIpNueva a { color: #0d1b6e; text-decoration: underline; }
+        </style>
+        <script>
+            (function () {
+                var clave = 'aviso.ipNueva.' + new Date().toISOString().slice(0, 10);   // vuelve a salir cada día
+                var visto = false;
+                try { visto = localStorage.getItem(clave) === '1'; } catch (e) {}
+                var url = <?php echo json_encode($urlNueva); ?>;
+                document.addEventListener('DOMContentLoaded', function () {
+                    var caja = document.getElementById('avisoIpNueva');
+                    if (!caja || visto) return;
+                    caja.style.display = 'flex';
+                    document.getElementById('avisoIpCerrar').onclick = function () {
+                        caja.style.display = 'none';
+                        try { localStorage.setItem(clave, '1'); } catch (e) {}
+                    };
+                    document.getElementById('avisoIpCopiar').onclick = function () {
+                        var b = this;
+                        var ok = function () { b.innerHTML = '<i class="fa fa-check"></i> Copiada'; };
+                        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(url).then(ok);
+                        else { var t = document.createElement('textarea'); t.value = url; document.body.appendChild(t); t.select();
+                               try { document.execCommand('copy'); ok(); } catch (e) {} document.body.removeChild(t); }
+                    };
+                });
+            })();
+        </script>
+        <?php endif; ?>
         <!-- ============================================================== -->
         <!-- End Topbar header -->
         <!-- ============================================================== -->
