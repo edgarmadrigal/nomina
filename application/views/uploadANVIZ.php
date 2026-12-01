@@ -40,7 +40,7 @@
                     <div class="card-body">     
                         <form>
                             FORMATO ESPERADO:
-                            <a id="descargar" class="btn btn-info"  href="http://<?= ip_publica() ?>:8080/nomina/ANVIZ_FORMATO.xlsx" download>
+                            <a id="descargar" class="btn btn-info"  href="<?= htmlspecialchars(rtrim(parse_url(base_url(), PHP_URL_PATH), "/")) ?>/ANVIZ_FORMATO.xlsx" download>
                                 <i class="fa fa-download"></i> Descargar
                             </a>
                             <BR>

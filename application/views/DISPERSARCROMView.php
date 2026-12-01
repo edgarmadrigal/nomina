@@ -53,7 +53,7 @@
                                     <div class="col-2">
                                         <div class="form-group">
                                                         <label style="font-weight: bold!important;"> &nbsp; </label><br> 
-                                                        <a id="descargar" class="btn btn-info"  href="http://<?= ip_publica() ?>:8080/nomina/DISPERSARCROM.txt" download>
+                                                        <a id="descargar" class="btn btn-info"  href="<?= htmlspecialchars(rtrim(parse_url(base_url(), PHP_URL_PATH), "/")) ?>/DISPERSARCROM.txt" download>
                                                             <i class="fa fa-download"></i> Descargar fichero
                                                         </a>
                                             </div>
