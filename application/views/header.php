@@ -170,9 +170,7 @@
     <div id="barraDesarrollo">
         <span><i class="fa fa-wrench"></i> MODO DESARROLLO · <?php echo htmlspecialchars(gethostname(), ENT_QUOTES); ?></span>
         <?php if ($esAdminDev): ?>
-        <button type="button" id="btnPublicar" title="Copiar los cambios de este equipo a producción (SISAI)"><i class="fa fa-cloud-upload"></i> Publicar</button>
-        <button type="button" id="btnIpPublica" title="Cambiar la IP pública a la que apuntan los enlaces de descarga (aplica también en producción)"><i class="fa fa-globe"></i> IP pública</button>
-        <?php endif; ?>
+        <button type="button" id="btnPublicar" title="Copiar los cambios de este equipo a producción (SISAI)"><i class="fa fa-cloud-upload"></i> Publicar</button>        <?php endif; ?>
     </div>
     <?php if ($esAdminDev): ?>
     <div id="panelPublicar" style="display:none;">
@@ -406,9 +404,6 @@
                                         </div>
                                     </li>
                                     <li><a href="licencia"><i class="fa fa-key"> </i> Licencia</a></li>
-                                    <?php if (isset($user->idPerfil) && $user->idPerfil == 1): ?>
-                                    <li><a href="#" id="menuIpPublica"><i class="fa fa-globe"> </i> IP pública</a></li>
-                                    <?php endif; ?>
                                     <li>
                                     <a href="#" id="logout_admin"><i class="fa fa-power-off"> </i> Cerrar Sesión</a>
                                     </li>

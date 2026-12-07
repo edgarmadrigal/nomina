@@ -10,12 +10,13 @@ class Usuario extends CI_Model{
 /**----------------------------------------------------------------------------  */
     public function consulta()
     {
-        $this->db->select("u.id,u.nombre,u.usuario,p.perfil,e.nombre as planta,
+        // LEFT JOIN: un usuario con planta/perfil que ya no existe (p. ej. LILI con idPlanta 24) también debe salir
+        $this->db->select("u.id,u.nombre,u.usuario,ISNULL(p.perfil, '(sin perfil)') AS perfil,ISNULL(e.nombre, '(sin planta)') as planta,
             (SELECT COUNT(*) FROM dbo.UsuarioEmpresa ue WHERE ue.idUsuario = u.id AND ue.idEmpresa <> u.idPlanta) AS otrasPlantas,
             (SELECT COUNT(*) FROM dbo.UsuarioEmpresa ue WHERE ue.idUsuario = u.id) AS nPlantas", false);
         $this->db->from('usuarios u');
-        $this->db->join('perfiles p', 'u.idPerfil = p.id');
-        $this->db->join('empresas e', 'u.idPlanta = e.id');
+        $this->db->join('perfiles p', 'u.idPerfil = p.id', 'left');
+        $this->db->join('empresas e', 'u.idPlanta = e.id', 'left');
         $aResult = $this->db->get();
         if(!$aResult->num_rows() == 1)
         {
