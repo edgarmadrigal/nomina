@@ -1,13 +1,25 @@
+<?php $catEtiqueta = isset($catEtiqueta) ? $catEtiqueta : "IBF"; $catUrl = isset($catUrl) ? $catUrl : "EmpleadosIBF"; $catEmpresas = isset($catEmpresas) ? $catEmpresas : array(); $multi = count($catEmpresas) > 1; ?>
 <div class="page-wrapper">
     <div class="container-fluid" id="eibf">
         <div class="row">
             <div class="col-12">
                 <div class="ei-titulo">
-                    <h4 class="card-title mb-0"><i class="fa fa-address-card"></i> Empleados IBF</h4>
+                    <h4 class="card-title mb-0"><i class="fa fa-address-card"></i> Empleados <?= htmlspecialchars($catEtiqueta) ?></h4>
                     <button type="button" class="btn btn-info" id="eiNuevo"><i class="fa fa-plus-circle"></i> Agregar empleado</button>
                 </div>
-                <p class="text-muted ei-ayuda">IBF no está en Microsip: sus empleados se capturan aquí. El número es el que usa para checar en el reloj. Las bajas no se borran (se conserva su historial) y se pueden reactivar.</p>
+                <p class="text-muted ei-ayuda"><?= htmlspecialchars($catEtiqueta) ?> no está en Microsip: sus empleados se capturan aquí. El número es el que usa para checar en el reloj. Las bajas no se borran (se conserva su historial) y se pueden reactivar.</p>
 
+<?php if ($multi): ?>
+                <div class="ei-empresas mb-2">
+                    <span class="mr-2"><b>Empresa:</b></span>
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" class="btn btn-info ei-emp" data-emp="">Todas</button>
+<?php foreach ($catEmpresas as $eid => $enom): ?>
+                        <button type="button" class="btn btn-outline-info ei-emp" data-emp="<?= (int) $eid ?>"><?= htmlspecialchars($enom) ?></button>
+<?php endforeach; ?>
+                    </div>
+                </div>
+<?php endif; ?>
                 <div class="row" id="eiKpis">
                     <div class="col-md-3 col-6"><div class="card ei-kpi ei-filtro activo" data-filtro="A"><div class="card-body"><small>Activos</small><b class="text-success" id="kActivos">0</b></div></div></div>
                     <div class="col-md-3 col-6"><div class="card ei-kpi ei-filtro" data-filtro="B"><div class="card-body"><small>Bajas</small><b class="text-danger" id="kBajas">0</b></div></div></div>
@@ -19,8 +31,8 @@
                     <div class="card-body">
                         <div class="table-responsive">
                             <table class="table table-sm table-hover table-striped" id="eiTabla" style="width:100%">
-                                <thead><tr><th>Número</th><th>Nombre completo</th><th>Puesto</th><th>Departamento</th><th>RFC</th><th>IMSS</th><th>Ingreso</th><th>Estatus</th><th class="text-center">Acciones</th></tr></thead>
-                                <tbody><tr><td colspan="9" class="text-center text-muted">Cargando…</td></tr></tbody>
+                                <thead><tr><?php if ($multi): ?><th>Empresa</th><?php endif; ?><th>Número</th><th>Nombre completo</th><th>Puesto</th><th>Departamento</th><th>RFC</th><th>IMSS</th><th>Ingreso</th><th>Estatus</th><th class="text-center">Acciones</th></tr></thead>
+                                <tbody><tr><td colspan="<?= $multi ? 10 : 9 ?>" class="text-center text-muted">Cargando…</td></tr></tbody>
                             </table>
                         </div>
                     </div>
@@ -39,6 +51,14 @@
             </div>
             <div class="modal-body">
                 <input type="hidden" id="eiId">
+<?php if ($multi): ?>
+                <div class="row">
+                    <div class="col-md-4 form-group"><label>Empresa *</label><select class="form-control" id="eiEmpresa"><option value="">Elige…</option>
+<?php foreach ($catEmpresas as $eid => $enom): ?>                        <option value="<?= (int) $eid ?>"><?= htmlspecialchars($enom) ?></option>
+<?php endforeach; ?>
+                    </select></div>
+                </div>
+<?php endif; ?>
                 <div class="row">
                     <div class="col-md-4 form-group"><label>Número de empleado *</label><input type="text" class="form-control" id="eiNumero" inputmode="numeric" maxlength="10" placeholder="Ej. 82792"></div>
                     <div class="col-md-4 form-group"><label>Fecha de ingreso</label><input type="date" class="form-control" id="eiFecha"></div>
@@ -82,4 +102,5 @@
 #eiModal .ei-vista { font-size: 13px; padding: 6px 10px; border-radius: 4px; background: rgba(32, 174, 227, .12); }
 </style>
 
+<script>var EI_URL = <?= json_encode($catUrl) ?>, EI_MULTI = <?= $multi ? "true" : "false" ?>, EI_TITULO = <?= json_encode("Empleados " . $catEtiqueta) ?>;</script>
 <script src="assets/js/empleadosIBF.js?v=<?php echo filemtime(FCPATH.'assets/js/empleadosIBF.js'); ?>"></script>
