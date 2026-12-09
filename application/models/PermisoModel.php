@@ -14,6 +14,7 @@ class PermisoModel extends CI_Model {
 
     const EMPRESA_EVENTUALES = 25;
     const OPCION_EVENTUALES  = 'EmpleadosController_Eventuales';
+    const OPCION_RELOJES     = 'controllerRelojes';
 
     // Perfil Invitados: solo la música (radio y YouTube) y el chat, sin checadas, asistencias ni catálogos
     const PERFIL_INVITADO = 4;
@@ -94,11 +95,32 @@ class PermisoModel extends CI_Model {
 
     /** Tiene el permiso de Catálogos > Empleados Eventuales. */
     public function tieneEventuales($idUsuario){
+        return $this->tieneOpcion($idUsuario, self::OPCION_EVENTUALES);
+    }
+
+    /** Tiene el permiso de la opción de menú con esa url (p. ej. 'controllerRelojes'). */
+    public function tieneOpcion($idUsuario, $url){
         $r = $this->db->query(
             "SELECT COUNT(*) AS n FROM dbo.UsuarioPermiso p JOIN dbo.MenuOpcion o ON o.id = p.idOpcion
              WHERE p.idUsuario = ? AND o.activo = 1 AND o.url = ?",
-            array((int) $idUsuario, self::OPCION_EVENTUALES))->row_array();
+            array((int) $idUsuario, $url))->row_array();
         return $r && (int) $r['n'] > 0;
+    }
+
+    /** Del usuario en sesión: tiene el permiso de Catálogos > Relojes Checadores. */
+    public function puedeVerRelojes(){
+        $CI =& get_instance();
+        $u = isset($CI->session->userdata['login']['user']) ? $CI->session->userdata['login']['user'] : null;
+        return $u && isset($u->id) && $this->tieneOpcion((int) $u->id, self::OPCION_RELOJES);
+    }
+
+    /** Empresas que puede ver el usuario en sesión; null = todas (no tiene empresas asignadas ni ocultas). */
+    public function empresasSesion(){
+        $CI =& get_instance();
+        $u = isset($CI->session->userdata['login']['user']) ? $CI->session->userdata['login']['user'] : null;
+        if (!$u || !isset($u->id)) return array();
+        $p = $this->permisosUsuario((int) $u->id);
+        return $p['empresas'] ? $p['empresas'] : null;
     }
 
     /**

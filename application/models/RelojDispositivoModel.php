@@ -117,7 +117,12 @@ class RelojDispositivoModel extends CI_Model {
      * Checadas que trajo la última descarga del reloj: los eventos de
      * RelojEvento guardados entre ultimaDescargaInicio y ultimaDescarga.
      */
-    public function bajadas($id){
+    /** $empresas: ids de empresa permitidos (null = todas); con lista, solo empleados de esas empresas. */
+    public function bajadas($id, $empresas = null){
+        $filtro = '';
+        if ($empresas !== null) {
+            $filtro = $empresas ? ' AND em.empresa_id IN (' . implode(',', array_map('intval', $empresas)) . ')' : ' AND 1 = 0';
+        }
         $sql = "SELECT CONVERT(VARCHAR(32), TRY_CONVERT(BIGINT, r.usuarioid)) AS numero,
                        ISNULL(em.NOMBRE_COMPLETO, '') AS nombre,
                        ISNULL(CONVERT(VARCHAR(10), em.empresa_id) + ' - ' + emp.nombre, '') AS planta,
@@ -132,7 +137,7 @@ class RelojDispositivoModel extends CI_Model {
                 LEFT JOIN dbo.empresas emp ON emp.id = em.empresa_id
                 WHERE d.id = ? AND r.esChecada = 1
                   AND r.fechaDescarga >= d.ultimaDescargaInicio
-                  AND r.fechaDescarga <= d.ultimaDescarga
+                  AND r.fechaDescarga <= d.ultimaDescarga" . $filtro . "
                 ORDER BY r.fechahora";
         return $this->db->query($sql, array($id))->result_array();
     }

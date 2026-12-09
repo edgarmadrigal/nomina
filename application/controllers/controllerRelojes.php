@@ -29,12 +29,13 @@ class controllerRelojes extends CI_Controller {
 
             if ($this->session->userdata['login']['exito']) {
                 $this->load->view('header', $data);
-                if ($this->usuarioEsTorreon()) {
+                $this->load->model('PermisoModel');
+                if ($this->usuarioEsTorreon() && $this->PermisoModel->puedeVerRelojes()) {
                     $data['esAdmin'] = isset($data['user']->idPerfil) && $data['user']->idPerfil == 1;
                     $this->load->view('relojesView', $data);
                 } else {
                     echo '<div class="page-wrapper"><div class="container-fluid"><div class="alert alert-warning mt-4">'
-                       . '<i class="fa fa-lock"></i> El catálogo de relojes checadores solo está disponible para usuarios de Torreón.'
+                       . '<i class="fa fa-lock"></i> El catálogo de relojes checadores solo está disponible para usuarios de Torreón con ese permiso.'
                        . '</div></div></div>';
                 }
                 $this->load->view('footer', $data);
@@ -49,7 +50,14 @@ class controllerRelojes extends CI_Controller {
     public function listar(){
         header('Access-Control-Allow-Origin: *');
         if (!$this->sesionValida()) return;
-        echo json_encode($this->RelojDispositivoModel->listar());
+        $lista = $this->RelojDispositivoModel->listar();
+        // Quien solo tiene algunas empresas ve cuántas checadas de SUS empresas trajo la última descarga
+        $empresas = $this->PermisoModel->empresasSesion();
+        if ($empresas !== null) {
+            foreach ($lista as &$r) if ($r['ultimasChecadas'] !== null) $r['ultimasChecadas'] = count($this->RelojDispositivoModel->bajadas($r['id'], $empresas));
+            unset($r);
+        }
+        echo json_encode($lista);
     }
 
     public function plantas(){
@@ -184,7 +192,8 @@ class controllerRelojes extends CI_Controller {
         header('Access-Control-Allow-Origin: *');
         if (!$this->sesionValida()) return;
         $id = $this->input->post('id');
-        echo json_encode(empty($id) ? [] : $this->RelojDispositivoModel->bajadas($id));
+        // Solo las checadas de empleados de las empresas que puede ver el usuario
+        echo json_encode(empty($id) ? [] : $this->RelojDispositivoModel->bajadas($id, $this->PermisoModel->empresasSesion()));
     }
 
     /** Empleados que checaron en un reloj en la fecha dada. */
@@ -942,6 +951,11 @@ class controllerRelojes extends CI_Controller {
         }
         if (!$this->usuarioEsTorreon()) {
             echo json_encode(['exito' => false, 'mensaje' => 'Los relojes checadores solo están disponibles para usuarios de Torreón.']);
+            return false;
+        }
+        $this->load->model('PermisoModel');
+        if (!$this->PermisoModel->puedeVerRelojes()) {
+            echo json_encode(['exito' => false, 'mensaje' => 'No tienes permiso de Relojes Checadores.']);
             return false;
         }
         return true;

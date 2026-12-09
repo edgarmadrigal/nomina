@@ -26,7 +26,8 @@ class ChecadasBiostar extends CI_Controller {
 		$this->load->model('ChecadaBiostar');
         if (isset($this->session->userdata['login'])) {
 			$data['user'] = $this->session->userdata['login']['user'];
-			$data['esTorreon'] = $this->usuarioEsTorreon();
+			// "Descargar del reloj" y "Última descarga por reloj": solo Torreón y con permiso de Relojes Checadores
+			$data['verRelojes'] = $this->puedeVerRelojes();
            /// $data['checadas'] =json_encode( $this->ChecadaBiostar->consulta(NULL,NULL,NULL,NULL,NULL,NULL));
             if ($this->session->userdata['login']['exito']) {
 				$this->load->view('header', $data);
@@ -199,6 +200,16 @@ public function ultimoProceso()
         $plantas = $this->plantasGrupo($planta);
         if (!$plantas) { echo '[]'; return; }
         $planta = implode(',', $plantas);
+       } elseif ($planta !== null && !in_array((int) $planta, array_map('intval', array_column($this->plantasUsuario(), 'id')), true)) {
+        echo '[]'; return;   // solo checadas de las plantas que tiene permitidas
+       } elseif ($planta === null) {
+        // Sin planta: a quien tiene empresas limitadas solo se le consultan las suyas
+        $this->load->model('PermisoModel');
+        if ($this->PermisoModel->empresasSesion() !== null) {
+            $ids = array_map('intval', array_column($this->plantasUsuario(), 'id'));
+            if (!$ids) { echo '[]'; return; }
+            $planta = implode(',', $ids);
+        }
        }
        // print_r($NoSemana.' '.$anio.' '.$planta);
         //die();
@@ -223,6 +234,9 @@ public function ultimoProceso()
                 array_unshift($result, array('id' => self::TORREON, 'nombre' => 'TORREÓN UNIFICADO (todas)'));
             if (count($this->plantasGasolineras($todas)) > 1)
                 array_unshift($result, array('id' => self::GASOLINERAS, 'nombre' => 'GASOLINERAS (UNIFICADO)'));
+        } elseif ($this->input->post('gasolineras') && count($this->plantasGasolineras($result)) > 1) {
+            // Reporte Asistencia: solo el unificado de las gasolineras
+            array_unshift($result, array('id' => self::GASOLINERAS, 'nombre' => 'GASOLINERAS (UNIFICADO)'));
         }
         echo json_encode($result);
     }
@@ -284,8 +298,8 @@ public function ultimoProceso()
         }
         ini_set('max_execution_time', 0);
 
-        if (!$this->usuarioEsTorreon()) {
-            echo json_encode(['Exito' => false, 'Mensaje' => 'La descarga de relojes solo está disponible para usuarios de Torreón.']);
+        if (!$this->puedeVerRelojes()) {
+            echo json_encode(['Exito' => false, 'Mensaje' => 'La descarga de relojes solo está disponible para usuarios de Torreón con permiso de Relojes Checadores.']);
             return;
         }
 
@@ -348,6 +362,13 @@ public function ultimoProceso()
     }
 	
 
+
+    /** Torreón y con el permiso de Catálogos > Relojes Checadores. */
+    private function puedeVerRelojes(){
+        if (!$this->usuarioEsTorreon()) return false;
+        $this->load->model('PermisoModel');
+        return $this->PermisoModel->puedeVerRelojes();
+    }
 
     // Los relojes que descarga RelojSync son de Torreón: solo usuarios cuya planta tiene empresas.esTorreon = 1
     private function usuarioEsTorreon(){

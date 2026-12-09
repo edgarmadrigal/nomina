@@ -104,7 +104,7 @@
                                                     </button>
                                         </div>
                                     </div>
-                                    <?php if (!empty($esTorreon)) { ?>
+                                    <?php if (!empty($verRelojes)) { ?>
                                     <div class="col-2">
                                         <div class="form-group">
                                                     <label style="font-weight: bold!important;"> &nbsp; </label><br>
@@ -125,7 +125,7 @@
                                     </div>
 -->
                                 </div>
-                                <?php if (!empty($esTorreon)) { ?>
+                                <?php if (!empty($verRelojes)) { ?>
                                 <div class="row">
                                     <div class="col-12">
                                         <div id="resumenRelojes" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;"></div>

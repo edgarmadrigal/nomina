@@ -11,6 +11,7 @@ Modulo = {
         $.ajax({
             url:  varURL,
             type: 'post',
+            data: { gasolineras: 1 },   // agrega "GASOLINERAS (UNIFICADO)" hasta arriba si puede ver las dos gasolineras
             dataType: 'json'
         }).done(function (data) {                
             perfiles= JSON.parse(JSON.stringify(data));
@@ -19,6 +20,11 @@ Modulo = {
                 $('#planta').append('<option value="'+value.id+'">'+value.nombre+'</option>');
               });
         });
+    }
+    // Planta seleccionada: número, o 'GASOLINERAS' para las dos gasolineras juntas
+    , fnPlanta: function () {
+        var v = $('#planta').val();
+        return /^\d+$/.test(v) ? parseInt(v, 10) : encodeURIComponent(v || '');
     }
     //Load
     , Init: function () {
@@ -52,7 +58,7 @@ $(document).ready(function () {
             $.blockUI({ message: '<h1><img src="assets/js/busy.gif" /> Procesando...</h1>' }); 
             var NoSemana=parseInt($("#NoSemana").val());
             var anio=$("#anio").val();
-            var planta=parseInt($("#planta").val());
+            var planta=Modulo.fnPlanta();
             var varURL = Modulo.baseurl + "asistencias/actualizar";
              $.ajax({
                  url:  varURL,
@@ -85,7 +91,7 @@ $(document).ready(function () {
 
             var NoSemana=parseInt($("#NoSemana").val());
             var anio=$("#anio").val();
-            var planta=parseInt($("#planta").val());
+            var planta=Modulo.fnPlanta();
 
              var varURL = Modulo.baseurl + "asistencias/borrar";
              $.ajax({
@@ -133,7 +139,7 @@ $(document).on('click', '#buscarAcumulado', function (e) {
 
         var varURL = Modulo.baseurl 
         + "asistencias/reporteAsistenciaNominas?NoSemana="
-        +$("#NoSemana").val()+'&anio='+$("#anio").val()+'&planta='+parseInt($("#planta").val())+'&departamento='+departamento+'&puesto='+puesto+'&noempleado='+noempleado; 
+        +$("#NoSemana").val()+'&anio='+$("#anio").val()+'&planta='+Modulo.fnPlanta()+'&departamento='+departamento+'&puesto='+puesto+'&noempleado='+noempleado; 
         
     /*
     //para debugear
@@ -186,7 +192,7 @@ $(document).on('click', '#buscarAcumulado', function (e) {
 
             var varURL = Modulo.baseurl 
             + "asistencias/reporteAsistencia?NoSemana="
-            +$("#NoSemana").val()+'&anio='+$("#anio").val()+'&planta='+parseInt($("#planta").val())+'&departamento='+departamento+'&puesto='+puesto+'&noempleado='+noempleado; 
+            +$("#NoSemana").val()+'&anio='+$("#anio").val()+'&planta='+Modulo.fnPlanta()+'&departamento='+departamento+'&puesto='+puesto+'&noempleado='+noempleado; 
             
         /*
         //para debugear

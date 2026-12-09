@@ -20,6 +20,30 @@ class asistencias extends CI_Controller {
         $this->load->model('Asistencia');
     }
 
+    const GASOLINERAS = 'GASOLINERAS';
+
+    /**
+     * Plantas a usar: la elegida, o las dos gasolineras (La Goma y Segura Flores) que puede ver el
+     * usuario cuando eligió "GASOLINERAS (UNIFICADO)".
+     */
+    private function plantas($planta){
+      if ($planta !== self::GASOLINERAS) return array($planta);
+      $this->load->model('PermisoModel');
+      $ids = array_map('intval', array_column($this->db->query(
+          "SELECT id FROM dbo.empresas WHERE nombre IN ('GASOLINERA_LA_GOMA', 'SEGURA_FLORES') ORDER BY nombre")->result_array(), 'id'));
+      $permitidas = $this->PermisoModel->empresasSesion();
+      if ($permitidas !== null) $ids = array_values(array_intersect($ids, $permitidas));
+      return array_values(array_filter($ids, function ($id) { return $this->PermisoModel->puedeVerEmpresa($id); }));
+    }
+
+    /** Asistencia de la planta (o de las dos gasolineras juntas, una tras otra). */
+    private function consulta($NoSemana,$anio,$planta,$departamento,$puesto,$noempleado){
+      $data = array();
+      foreach ($this->plantas($planta) as $p)
+        $data = array_merge($data, $this->Asistencia->consulta($NoSemana,$anio,$p,$departamento,$puesto,$noempleado));
+      return $data;
+    }
+
     public function index(){
       header('Access-Control-Allow-Origin: *');
       $data = [];
@@ -57,7 +81,7 @@ class asistencias extends CI_Controller {
       $anio=$this->input->post('anio');
       $planta=$this->input->post('planta');
       $this->load->model('Asistencia');
-      $data =     $this->Asistencia->actualizaPlanta($NoSemana, $anio, $planta);
+      foreach ($this->plantas($planta) as $p) $this->Asistencia->actualizaPlanta($NoSemana, $anio, $p);
     echo json_encode(array('ok' => true));  
     }
     
@@ -67,7 +91,8 @@ class asistencias extends CI_Controller {
       $anio=$this->input->post('anio');
       $planta=$this->input->post('planta');
       $this->load->model('Asistencia');
-      $data = $this->Asistencia->borrar($NoSemana,$anio,$planta);
+      $data = array();
+      foreach ($this->plantas($planta) as $p) $data = array_merge($data, (array) $this->Asistencia->borrar($NoSemana,$anio,$p));
       echo json_encode($data);    
       /*
       * Cuando cargamos una librería
@@ -111,7 +136,7 @@ class asistencias extends CI_Controller {
 
       //$data = array('data' => array()); 
 
-      $data =$this->Asistencia->consulta($NoSemana,$anio,$planta,$departamento,$puesto,$noempleado);
+      $data = $this->consulta($NoSemana,$anio,$planta,$departamento,$puesto,$noempleado);
  
       //$data=print_r(json_encode($data));
       //die();
@@ -233,7 +258,7 @@ class asistencias extends CI_Controller {
 
       //$data = array('data' => array()); 
 
-      $data =$this->Asistencia->consulta($NoSemana,$anio,$planta,$departamento,$puesto,$noempleado);
+      $data = $this->consulta($NoSemana,$anio,$planta,$departamento,$puesto,$noempleado);
  
       //$data=print_r(json_encode($data));
       //die();
