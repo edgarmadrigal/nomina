@@ -171,6 +171,9 @@ internal sealed class Sincronizador(string conexion)
             case "HV":
                 reloj = RelojHanvon.Hora(d.Ip, d.Puerto) ?? throw new InvalidOperationException("Este reloj no informa su hora.");
                 break;
+            case "AN":
+                reloj = RelojAnviz.Hora(d.Ip, d.Puerto, d.DeviceId);
+                break;
             default:
                 using (var r2 = Conectar2(d)) reloj = TimeZoneInfo.ConvertTimeFromUtc(r2.HoraUtc(), tz);
                 break;
@@ -197,6 +200,10 @@ internal sealed class Sincronizador(string conexion)
                 antes = RelojHanvon.Hora(d.Ip, d.Puerto) ?? DateTime.MinValue;
                 RelojHanvon.PonerHora(d.Ip, d.Puerto, TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz));
                 break;
+            case "AN":
+                antes = RelojAnviz.Hora(d.Ip, d.Puerto, d.DeviceId);
+                RelojAnviz.PonerHora(d.Ip, d.Puerto, d.DeviceId, TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz));
+                break;
             default:
                 using (var r2 = Conectar2(d))
                 {
@@ -221,6 +228,7 @@ internal sealed class Sincronizador(string conexion)
         {
             "BS1" => BorrarBS1(d),
             "HV"  => BorrarHV(d),
+            "AN"  => throw new InvalidOperationException("En los relojes Anviz no se borran las checadas desde aquí (se siguen usando con CrossChex)."),
             _     => BorrarBS2(d),
         };
         ActualizarEstado(d.DeviceId, null, inicio);
@@ -680,6 +688,7 @@ internal sealed class Sincronizador(string conexion)
     {
         "BS1" => DescargarBS1(d),
         "HV"  => DescargarHV(d),
+        "AN"  => DescargarAN(d),
         _     => DescargarBS2(d),
     };
 
@@ -741,8 +750,21 @@ internal sealed class Sincronizador(string conexion)
         return GuardarLocales(d, eventos);
     }
 
-    /// <summary>Guarda eventos cuya fecha ya viene en hora local (BioStar 1 y Hanvon).</summary>
-    int GuardarLocales(Dispositivo d, List<Evento1> nuevos)
+    /// <summary>
+    /// Anviz (gasolineras): el reloj no da id de evento ni deja pedir desde una fecha; se leen todas
+    /// y se guardan desde el segundo de la última descargada (la PK descarta las repetidas).
+    /// Todos sus registros son checadas (no tiene eventos de puerta).
+    /// </summary>
+    int DescargarAN(Dispositivo d)
+    {
+        var desde = Evento1.FechaDeId(d.UltimoEventoId);
+        if (DateTime.UnixEpoch.AddSeconds(desde) > LimiteFuturo()) desde = 0;
+        var eventos = RelojAnviz.LeerEventos(d.Ip, d.Puerto, d.DeviceId).Where(e => e.Fecha >= desde).ToList();
+        return GuardarLocales(d, eventos, e => e.Usuario != 0);
+    }
+
+    /// <summary>Guarda eventos cuya fecha ya viene en hora local (BioStar 1, Hanvon y Anviz).</summary>
+    int GuardarLocales(Dispositivo d, List<Evento1> nuevos, Func<Evento1, bool>? esChecada = null)
     {
         // Eventos con fecha futura (el reloj tuvo mal la hora) no se guardan: el cursor se arma
         // con la fecha y uno en el futuro dejaría de bajar todo lo demás.
@@ -758,7 +780,8 @@ internal sealed class Sincronizador(string conexion)
         {
             var local = e.FechaLocal;
             tabla.Rows.Add(d.DeviceId, e.Id, TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), tz),
-                local, e.Usuario == 0 ? "" : e.Usuario.ToString(), (int)e.Evento, Sdk1.EsChecadaValida(e.Evento) && e.Usuario != 0);
+                local, e.Usuario == 0 ? "" : e.Usuario.ToString(), (int)e.Evento,
+                esChecada != null ? esChecada(e) : Sdk1.EsChecadaValida(e.Evento) && e.Usuario != 0);
         }
         return Guardar(tabla, d.DeviceId, nuevos.Max(e => e.Id));
     }

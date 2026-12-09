@@ -104,13 +104,15 @@ class RelojDispositivoModel extends CI_Model {
                       AND r.fechahora >= CONVERT(DATE, ?) AND r.fechahora < DATEADD(DAY, 1, CONVERT(DATE, ?))
                     GROUP BY TRY_CONVERT(BIGINT, r.usuarioid)
                 ) x
+                JOIN dbo.RelojDispositivo d ON d.id = ?
                 OUTER APPLY (SELECT TOP 1 e.NOMBRE_COMPLETO, e.empresa_id, e.ESTATUS
                              FROM dbo.empleados e
                              WHERE TRY_CONVERT(BIGINT, e.empleado_id) = TRY_CONVERT(BIGINT, x.numero)
-                             ORDER BY CASE WHEN e.ESTATUS = 'A' THEN 0 ELSE 1 END) em
+                             ORDER BY CASE WHEN ',' + REPLACE(ISNULL(d.grupoPlantas, CONVERT(VARCHAR(10), d.idPlanta)), ' ', '') + ',' LIKE '%,' + CONVERT(VARCHAR(10), e.empresa_id) + ',%' THEN 0 ELSE 1 END,
+                                      CASE WHEN e.ESTATUS = 'A' THEN 0 ELSE 1 END) em
                 LEFT JOIN dbo.empresas emp ON emp.id = em.empresa_id
                 ORDER BY x.primera";
-        return $this->db->query($sql, array($id, $fecha, $fecha))->result_array();
+        return $this->db->query($sql, array($id, $fecha, $fecha, $id))->result_array();
     }
 
     /**
@@ -133,7 +135,8 @@ class RelojDispositivoModel extends CI_Model {
                 OUTER APPLY (SELECT TOP 1 e.NOMBRE_COMPLETO, e.empresa_id
                              FROM dbo.empleados e
                              WHERE TRY_CONVERT(BIGINT, e.empleado_id) = TRY_CONVERT(BIGINT, r.usuarioid)
-                             ORDER BY CASE WHEN e.ESTATUS = 'A' THEN 0 ELSE 1 END) em
+                             ORDER BY CASE WHEN ',' + REPLACE(ISNULL(d.grupoPlantas, CONVERT(VARCHAR(10), d.idPlanta)), ' ', '') + ',' LIKE '%,' + CONVERT(VARCHAR(10), e.empresa_id) + ',%' THEN 0 ELSE 1 END,
+                                      CASE WHEN e.ESTATUS = 'A' THEN 0 ELSE 1 END) em
                 LEFT JOIN dbo.empresas emp ON emp.id = em.empresa_id
                 WHERE d.id = ? AND r.esChecada = 1
                   AND r.fechaDescarga >= d.ultimaDescargaInicio

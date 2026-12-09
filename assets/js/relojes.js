@@ -5,8 +5,8 @@ Modulo = {
     autorizadoHasta: 0,      // ms; autorización con clave de administrador
     accionPendiente: null,
     plantas: [],
-    puertos: { BS2: 51211, BS1: 1470, HV: 9922 },
-    tipos: { BS2: 'BioStar 2', BS1: 'FaceStation', HV: 'FaceGo' },
+    puertos: { BS2: 51211, BS1: 1470, HV: 9922, AN: 5010 },
+    tipos: { BS2: 'BioStar 2', BS1: 'FaceStation', HV: 'FaceGo', AN: 'Anviz' },
     grupoTorreon: '1,2,3,4,5,6,7,8,9,10,18,19,22,40,41',
 
     fnEsc: function (t) {

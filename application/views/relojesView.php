@@ -90,6 +90,7 @@
                             <option value="BS2">Suprema BioStar 2 (puerto 51211)</option>
                             <option value="BS1">Suprema FaceStation / BioStar 1 (puerto 1470)</option>
                             <option value="HV">FaceGo / Hanvon (puerto 9922)</option>
+                            <option value="AN">Anviz / CrossChex (puerto 5010)</option>
                         </select>
                     </div>
                 </div>

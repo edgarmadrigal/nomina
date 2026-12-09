@@ -13,7 +13,7 @@ class controllerRelojes extends CI_Controller {
     const MINUTOS_AUTORIZACION = 30;
 
     // Tipos de reloj que entiende RelojSync.exe y su puerto por defecto
-    private $tipos = array('BS2' => 51211, 'BS1' => 1470, 'HV' => 9922);
+    private $tipos = array('BS2' => 51211, 'BS1' => 1470, 'HV' => 9922, 'AN' => 5010);
 
     function __construct() {
         parent::__construct();
