@@ -557,4 +557,90 @@ class RespaldoModel extends CI_Model {
         if (!$fila) return null;
         return array('nombre' => $fila['nombre'], 'datos' => base64_decode($fila['b64']));
     }
+
+    // ------------------------------------------------------------------------------------------
+    // Alerta por correo cuando un respaldo lleva más de un día de retraso
+    // ------------------------------------------------------------------------------------------
+    const ALERTA_PARA = 'ocastaneda@apparelinternational.com; emadrigal@apparelinternational.com';
+    private $nombresTipo = array('BASE' => 'Base de datos completa', 'LOG' => 'Log de transacciones', 'CHECADAS' => 'Checadas (CSV en ZIP)',
+                                 'CODIGO' => 'Código del sistema (PHP en ZIP)', 'ROSTROS' => 'Rostros de los relojes (semanal)');
+
+    /**
+     * Respaldos automáticos (activos) cuyo último respaldo correcto tiene más de un día de retraso:
+     * más de (su frecuencia + 24 h). Base, checadas y código son diarios (48 h), el log cada N minutos
+     * (N min + 24 h) y los rostros semanales (8 días).
+     */
+    public function respaldosAtrasados(){
+        $atrasados = array();
+        $ahora = new DateTime('now', new DateTimeZone('America/Mexico_City'));
+        foreach ($this->config() as $c) {
+            if (!(int) $c['activo']) continue;
+            $frecuenciaH = $c['tipo'] === 'LOG' ? max(1, (int) $c['cadaMinutos']) / 60 : ($c['tipo'] === 'ROSTROS' ? 168 : 24);
+            $limiteH = $frecuenciaH + 24;
+            $horas = $c['ultimoOk'] ? ($ahora->getTimestamp() - (new DateTime($c['ultimoOk'], new DateTimeZone('America/Mexico_City')))->getTimestamp()) / 3600 : null;
+            if ($horas === null || $horas > $limiteH) {
+                $atrasados[$c['tipo']] = array('tipo' => $c['tipo'], 'nombre' => isset($this->nombresTipo[$c['tipo']]) ? $this->nombresTipo[$c['tipo']] : $c['tipo'],
+                    'ultimoOk' => $c['ultimoOk'], 'horas' => $horas, 'limiteH' => $limiteH, 'ultimoEstado' => $c['ultimoEstado']);
+            }
+        }
+        return $atrasados;
+    }
+
+    /**
+     * Revisa los respaldos y manda el correo de alerta. Por cada tipo atrasado se avisa una vez al día
+     * mientras siga atrasado (ConfigSistema respaldo_alerta = {tipo: fecha del último aviso}); cuando
+     * se recupera se borra de ahí. $para: otro destinatario (pruebas); $prueba: manda aunque no haya atrasos.
+     */
+    public function revisarAlertas($para = null, $prueba = false){
+        $atrasados = $this->respaldosAtrasados();
+        $fila = $this->db->query("SELECT valor FROM dbo.ConfigSistema WHERE clave = 'respaldo_alerta'")->row_array();
+        $avisos = $fila ? (array) json_decode($fila['valor'], true) : array();
+        $ahora = time();
+        foreach (array_keys($avisos) as $t) if (!isset($atrasados[$t])) unset($avisos[$t]);   // ya se recuperó
+        $nuevos = array();
+        foreach ($atrasados as $t => $a) if ($prueba || !isset($avisos[$t]) || $ahora - strtotime($avisos[$t]) >= 86400) $nuevos[$t] = $a;
+
+        $res = array('atrasados' => array_keys($atrasados), 'avisados' => array(), 'error' => null);
+        if ($nuevos || $prueba) {
+            $envio = $this->enviarCorreoOutlook($para ?: self::ALERTA_PARA,
+                ($prueba ? '[PRUEBA] ' : '') . 'Nóminas: respaldo(s) sin guardarse desde hace más de un día', $this->htmlAlerta($nuevos ?: $atrasados, $prueba));
+            if ($envio !== true) $res['error'] = $envio;
+            elseif (!$prueba) foreach ($nuevos as $t => $a) { $avisos[$t] = date('Y-m-d H:i:s'); $res['avisados'][] = $t; }
+        }
+        $json = json_encode($avisos);
+        $this->db->query("IF EXISTS (SELECT 1 FROM dbo.ConfigSistema WHERE clave = 'respaldo_alerta')
+                              UPDATE dbo.ConfigSistema SET valor = ?, fechaModifico = GETDATE(), usuarioModifico = 'automatico' WHERE clave = 'respaldo_alerta'
+                          ELSE INSERT INTO dbo.ConfigSistema (clave, valor, fechaModifico, usuarioModifico) VALUES ('respaldo_alerta', ?, GETDATE(), 'automatico')",
+                         array($json, $json));
+        return $res;
+    }
+
+    private function htmlAlerta(array $atrasados, $prueba){
+        $h = '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px">';
+        if ($prueba) $h .= '<p style="color:#888"><i>Correo de prueba de la alerta de respaldos.</i></p>';
+        if (!$atrasados) return $h . '<p>Todos los respaldos automáticos están al día.</p></div>';
+        $h .= '<p>Estos respaldos automáticos del sistema de Nóminas <b>no se han guardado desde hace más de un día</b>:</p>'
+            . '<table cellpadding="6" style="border-collapse:collapse;border:1px solid #ccc">'
+            . '<tr style="background:#f2f2f2"><th align="left">Respaldo</th><th align="left">Último correcto</th><th align="left">Hace</th><th align="left">Último estado</th></tr>';
+        foreach ($atrasados as $a) {
+            $hace = $a['horas'] === null ? 'nunca' : ($a['horas'] >= 48 ? floor($a['horas'] / 24) . ' días' : floor($a['horas']) . ' horas');
+            $h .= '<tr><td style="border-top:1px solid #ddd">' . htmlspecialchars($a['nombre']) . '</td><td style="border-top:1px solid #ddd">' . htmlspecialchars($a['ultimoOk'] ?: '—')
+                . '</td><td style="border-top:1px solid #ddd;color:#c00"><b>' . $hace . '</b></td><td style="border-top:1px solid #ddd">' . htmlspecialchars($a['ultimoEstado'] ?: '—') . '</td></tr>';
+        }
+        return $h . '</table><p>Revisa <b>Catálogos &gt; Respaldos</b> en el sistema (historial y errores) y el job "Nominas - Respaldos" de SQL Server Agent en AIN-MSSRV2.</p>'
+                  . '<p style="color:#888;font-size:12px">Aviso automático; se repite una vez al día mientras siga sin respaldarse.</p></div>';
+    }
+
+    /** Manda el correo con el Outlook de esta computadora (cuenta de la sesión; no usa contraseñas). true o el error. */
+    private function enviarCorreoOutlook($para, $asunto, $html){
+        $ps = FCPATH . 'tools\\Correo\\enviar_outlook.ps1';
+        $tmp = tempnam(sys_get_temp_dir(), 'alerta');
+        file_put_contents($tmp, $html);
+        $cmd = 'powershell -NoProfile -ExecutionPolicy Bypass -File ' . escapeshellarg($ps) . ' -Para ' . escapeshellarg($para)
+             . ' -Asunto ' . escapeshellarg(base64_encode($asunto)) . ' -ArchivoHtml ' . escapeshellarg($tmp) . ' 2>&1';
+        exec($cmd, $salida, $codigo);
+        @unlink($tmp);
+        $txt = trim(implode(' ', $salida));
+        return ($codigo === 0 && strpos($txt, 'OK') !== false) ? true : ($txt !== '' ? $txt : 'código ' . $codigo);
+    }
 }

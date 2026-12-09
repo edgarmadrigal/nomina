@@ -224,6 +224,25 @@ class controllerRespaldos extends CI_Controller {
         echo $r['error'] ? 'ERROR: ' . $r['error'] . "\n" : 'Copiados ' . $r['copiados'] . ' (' . $r['mb'] . ' MB), borrados ' . $r['borrados'] . ".\n";
     }
 
+    /**
+     * Tarea programada de Windows "Nominas - Alerta respaldos" (en EDGAR, cada hora):
+     *   C:\xampp\php\php.exe C:\xampp\htdocs\nomina\index.php controllerRespaldos alertaProgramada
+     * Si algún respaldo automático lleva más de un día sin guardarse, manda correo (Outlook de EDGAR) a
+     * RespaldoModel::ALERTA_PARA, una vez al día mientras siga así.
+     * "prueba" manda un correo de prueba solo a la dirección de la variable de entorno ALERTA_PRUEBA
+     * (en la URI de CodeIgniter no se permite la @).
+     */
+    public function alertaProgramada($modo = ''){
+        if (!is_cli()) { show_404(); return; }
+        $prueba = $modo === 'prueba';
+        $para = (string) getenv('ALERTA_PRUEBA');
+        if ($prueba && !filter_var($para, FILTER_VALIDATE_EMAIL)) { echo "Uso: set ALERTA_PRUEBA=correo@dominio y luego alertaProgramada prueba\n"; return; }
+        $r = $this->RespaldoModel->revisarAlertas($prueba ? $para : null, $prueba);
+        echo (new DateTime('now', new DateTimeZone('America/Mexico_City')))->format('Y-m-d H:i:s') . ' atrasados: ' . ($r['atrasados'] ? implode(', ', $r['atrasados']) : 'ninguno')
+           . ($r['avisados'] ? ' | correo enviado por: ' . implode(', ', $r['avisados']) : '')
+           . ($r['error'] ? ' | ERROR al enviar: ' . $r['error'] : '') . "\n";
+    }
+
     /** Descarga el ZIP de checadas, del código o de los rostros (están en el servidor de SQL). */
     public function descargar($id = null){
         if (!$this->esAdmin(false)) { show_error('Solo el administrador puede descargar respaldos.', 403); return; }
