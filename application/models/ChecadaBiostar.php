@@ -78,7 +78,7 @@ class ChecadaBiostar extends CI_Model{
         sqlsrv_configure('WarningsReturnAsErrors', 0);
         if($planta==''){
             $result = 'x';
-        }else if((int)$planta == 25){   // EVENTUALES no está en Microsip: no tiene catálogo de departamentos
+        }else if(!ctype_digit((string)$planta) || (int)$planta == 25){   // EVENTUALES (o una opción "unificado"): no tiene catálogo de departamentos en Microsip
             $result = array();
         }else{
             $result = $this->db->query("ConsultaDepartamentoMicrosip {$planta}")->result_array();
@@ -92,7 +92,7 @@ class ChecadaBiostar extends CI_Model{
         sqlsrv_configure('WarningsReturnAsErrors', 0);
         if($planta==''){
             $result = 'x';
-        }else if((int)$planta == 25){   // EVENTUALES no está en Microsip: no tiene catálogo de puestos
+        }else if(!ctype_digit((string)$planta) || (int)$planta == 25){   // EVENTUALES (o una opción "unificado"): no tiene catálogo de puestos en Microsip
             $result = array();
         }else{
             $result = $this->db->query("ConsultaPuestoMicrosip {$planta}")->result_array();

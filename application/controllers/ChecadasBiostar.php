@@ -80,8 +80,8 @@ class ChecadasBiostar extends CI_Controller {
     }
 
     $this->load->model('ChecadaBiostar');
-    if ($planta === self::TORREON) {
-        echo json_encode($this->procesarTorreon($NoSemana, $anio, $departamento, $puesto, $noempleado, $usuario, $forzar));
+    if ($this->esGrupo($planta)) {
+        echo json_encode($this->procesarTorreon($planta, $NoSemana, $anio, $departamento, $puesto, $noempleado, $usuario, $forzar));
         return;
     }
     $result = $this->ChecadaBiostar->procesar($NoSemana, $anio, $planta, $departamento, $puesto, $noempleado, $usuario, $forzar);
@@ -92,10 +92,11 @@ class ChecadasBiostar extends CI_Controller {
  * Torreón unificado: se procesa cada planta de Torreón del usuario. Sin forzar, las que ya estaban
  * procesadas se saltan y se pregunta una sola vez si se reprocesan (con forzar se reprocesan todas).
  */
-private function procesarTorreon($NoSemana, $anio, $departamento, $puesto, $noempleado, $usuario, $forzar)
+private function procesarTorreon($grupo, $NoSemana, $anio, $departamento, $puesto, $noempleado, $usuario, $forzar)
 {
-    $plantas = $this->plantasTorreon();
-    if (!$plantas) return [['Exito' => false, 'YaProcesado' => false, 'Mensaje' => 'No tienes plantas de Torreón asignadas.']];
+    $plantas = $this->plantasGrupo($grupo);
+    $de = self::GRUPOS[$grupo];
+    if (!$plantas) return [['Exito' => false, 'YaProcesado' => false, 'Mensaje' => 'No tienes plantas de ' . $de . ' asignadas.']];
     $nombres = $this->nombresPlantas($plantas);
     $ok = []; $ya = []; $errores = [];
     foreach ($plantas as $id) {
@@ -106,12 +107,12 @@ private function procesarTorreon($NoSemana, $anio, $departamento, $puesto, $noem
         elseif (!empty($info['YaProcesado'])) $ya[] = $nombre;
         else                                  $errores[] = $nombre . ': ' . (isset($info['Mensaje']) ? $info['Mensaje'] : 'sin respuesta');
     }
-    $msg = ($ok ? 'Procesadas ' . count($ok) . ' planta(s) de Torreón: ' . implode(', ', $ok) . '.' : '')
+    $msg = ($ok ? 'Procesadas ' . count($ok) . ' planta(s) de ' . $de . ': ' . implode(', ', $ok) . '.' : '')
          . ($errores ? "\nCon error:\n" . implode("\n", $errores) : '');
     if ($ya) {
         return [['Exito' => false, 'YaProcesado' => true,
                  'Mensaje' => trim($msg . "\n\n" . count($ya) . ' planta(s) ya estaban procesadas esta semana: ' . implode(', ', $ya)
-                                  . ".\n¿Reprocesar TODAS las plantas de Torreón?")]];
+                                  . ".\n¿Reprocesar TODAS las plantas de " . $de . "?")]];
     }
     return [['Exito' => (bool) $ok, 'YaProcesado' => false, 'Mensaje' => trim($msg) ?: 'No se procesó ninguna planta.']];
 }
@@ -145,9 +146,9 @@ public function ultimoProceso()
     if (empty($planta))   $planta = null;
 
     $this->load->model('ChecadaBiostar');
-    if ($planta === self::TORREON) {
-        // Torreón unificado: cuántas plantas ya se procesaron y el proceso más reciente
-        $plantas = $this->plantasTorreon();
+    if ($this->esGrupo($planta)) {
+        // Unificado: cuántas plantas ya se procesaron y el proceso más reciente
+        $plantas = $this->plantasGrupo($planta);
         $nombres = $this->nombresPlantas($plantas);
         $hechas = 0; $ultimo = null; $faltan = [];
         foreach ($plantas as $id) {
@@ -157,7 +158,7 @@ public function ultimoProceso()
             $hechas++;
             if (!$ultimo || (string) $info['FechaUltimoProceso'] > (string) $ultimo['FechaUltimoProceso']) $ultimo = $info;
         }
-        $texto = $hechas . ' de ' . count($plantas) . ' plantas de Torreón procesadas'
+        $texto = $hechas . ' de ' . count($plantas) . ' plantas de ' . self::GRUPOS[$planta] . ' procesadas'
                . ($ultimo ? '; la última por <b>' . htmlspecialchars($ultimo['UsuarioUltimoProceso']) . '</b> el <b>' . htmlspecialchars($ultimo['FechaUltimoProceso']) . '</b>' : '')
                . ($faltan ? '. Falta: ' . htmlspecialchars(implode(', ', $faltan)) : '') . '.';
         echo json_encode([['YaProcesado' => $hechas > 0, 'Texto' => $texto]]);
@@ -194,8 +195,8 @@ public function ultimoProceso()
         $puesto=null;
        }
        // Torreón unificado: todas las plantas de Torreón del usuario juntas (el SP acepta '1,2,3')
-       if ($planta === self::TORREON) {
-        $plantas = $this->plantasTorreon();
+       if ($this->esGrupo($planta)) {
+        $plantas = $this->plantasGrupo($planta);
         if (!$plantas) { echo '[]'; return; }
         $planta = implode(',', $plantas);
        }
@@ -215,13 +216,37 @@ public function ultimoProceso()
 		header('Access-Control-Allow-Origin: *');
         $result = $this->plantasUsuario();
         // Solo la pantalla de checadas pide la opción "Torreón unificado" (si tiene 2 o más plantas de Torreón)
-        if ($this->input->post('unificado') && count($this->plantasTorreon($result)) > 1) {
-            array_unshift($result, array('id' => self::TORREON, 'nombre' => 'TORREÓN UNIFICADO (todas)'));
+        // y "Gasolineras (unificado)" hasta arriba si puede ver las dos gasolineras
+        if ($this->input->post('unificado')) {
+            $todas = $result;
+            if (count($this->plantasTorreon($todas)) > 1)
+                array_unshift($result, array('id' => self::TORREON, 'nombre' => 'TORREÓN UNIFICADO (todas)'));
+            if (count($this->plantasGasolineras($todas)) > 1)
+                array_unshift($result, array('id' => self::GASOLINERAS, 'nombre' => 'GASOLINERAS (UNIFICADO)'));
         }
         echo json_encode($result);
     }
 
     const TORREON = 'TORREON';
+    const GASOLINERAS = 'GASOLINERAS';
+    /** Opciones "unificado" del combo de plantas => cómo se nombran en los mensajes */
+    const GRUPOS = array(self::TORREON => 'Torreón', self::GASOLINERAS => 'las gasolineras');
+
+    private function esGrupo($planta){
+        return is_string($planta) && isset(self::GRUPOS[$planta]);
+    }
+
+    private function plantasGrupo($grupo){
+        return $grupo === self::GASOLINERAS ? $this->plantasGasolineras() : $this->plantasTorreon();
+    }
+
+    /** Ids de las gasolineras (La Goma y Segura Flores) que puede ver el usuario. */
+    private function plantasGasolineras($plantas = null){
+        $permitidas = array_map('intval', array_column($plantas === null ? $this->plantasUsuario() : $plantas, 'id'));
+        $gas = array_map('intval', array_column($this->db->query(
+            "SELECT id FROM dbo.empresas WHERE nombre IN ('GASOLINERA_LA_GOMA', 'SEGURA_FLORES')")->result_array(), 'id'));
+        return array_values(array_intersect($permitidas, $gas));
+    }
 
     /** Empresas que el usuario puede consultar (Catálogos > Usuarios > Permisos). */
     private function plantasUsuario(){
