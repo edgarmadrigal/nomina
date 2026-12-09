@@ -323,10 +323,16 @@
                 <div class="navbar-header">
                     <a class="navbar-brand" href="home">
                         <b>
+                            <?php // Usuarios de las gasolineras (La Goma 45, Segura Flores 46): logo de estación de gasolina
+                            if (isset($user->idPlanta) && in_array((int) $user->idPlanta, array(45, 46), true)) { ?>
+                            <img src="assets/images/logo-gasolinera.svg" class="dark-logo" style="WIDTH: 50PX!IMPORTANT;" alt="Gasolinera" />
+                            <img src="assets/images/logo-gasolinera.svg" class="light-logo" style="WIDTH: 50PX!IMPORTANT;" alt="Gasolinera" />
+                            <?php } else { ?>
                             <!-- Dark Logo icon -->
                             <img src="assets/images/logo-icon.png" class="dark-logo" style="WIDTH: 50PX!IMPORTANT;" />
                             <!-- Light Logo icon -->
                             <img src="assets/images/logo-light-icon.png" class="light-logo"/>
+                            <?php } ?>
                         </b>
                         <!--End Logo icon -->
                         <!-- Logo text -->
