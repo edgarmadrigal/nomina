@@ -5,7 +5,7 @@
 
 IF NOT EXISTS (SELECT 1 FROM dbo.RelojDispositivo WHERE deviceId IN (1, 2))
 INSERT INTO dbo.RelojDispositivo (deviceId, descripcion, ip, puerto, idPlanta, grupoPlantas, zonaHoraria, fechaInicio, activo, sdk, insertarDesconocidos)
-VALUES (1, 'GASOLINERA SAN FRANCISCO (Segura Flores)', '192.168.0.20', 5010, 46, '45,46', 'Central Standard Time (Mexico)', '2026-11-23', 1, 'AN', 0),
+VALUES (1, 'GASOLINERA SAN FCO',                       '192.168.0.20', 5010, 46, '45,46', 'Central Standard Time (Mexico)', '2026-11-23', 1, 'AN', 0),
        (2, 'GASOLINERA LA GOMA',                       '192.168.1.20', 5010, 45, '45,46', 'Central Standard Time (Mexico)', '2026-11-23', 1, 'AN', 0);
 GO
 
