@@ -41,19 +41,16 @@
                                 <table class="table table-striped table-bordered" id="tablaRelojes">
                                     <thead>
                                         <tr>
-                                            <th>Activo</th>
-                                            <th>Conexión</th>
-                                            <th>Descripción</th>
-                                            <th>Tipo</th>
-                                            <th>IP : Puerto</th>
-                                            <th>ID reloj</th>
+                                            <th title="Activo / conexión">Estado</th>
+                                            <th>Reloj</th>
+                                            <th>IP : Puerto / ID</th>
                                             <th>Planta respaldo</th>
                                             <th>Desde</th>
-                                            <th>Última descarga</th>
-                                            <th>Última checada</th>
+                                            <th>Últ. descarga</th>
+                                            <th>Últ. checada</th>
                                             <th title="Checadas de hoy">Hoy</th>
                                             <th title="Checadas nuevas en la última descarga">Bajadas</th>
-                                            <th style="width:110px;">Acciones</th>
+                                            <th>Acciones</th>
                                         </tr>
                                     </thead>
                                     <tbody id="cuerpoTablaRelojes"></tbody>
@@ -624,12 +621,18 @@ html.modo-nocturno #cambiosClave .cc-reloj { border-color: #5b6673; }
 #modalUsuarios .usr-orden:hover { color: #1e88e5; }
 #modalUsuarios .usr-flecha { opacity: .35; margin-left: 3px; font-size: 11px; }
 #modalUsuarios .usr-flecha.fa-sort-up, #modalUsuarios .usr-flecha.fa-sort-down { opacity: 1; color: #1e88e5; }
-/* Catálogo de relojes: letra chica legible; cada renglón en una línea salvo Conexión (multilínea).
-   La tabla hace scroll horizontal cuando hace falta. */
-#tablaRelojes td, #tablaRelojes th { white-space: nowrap; font-size: 12px; vertical-align: middle; }
-#tablaRelojes td.estadoConexion { white-space: normal; min-width: 130px; max-width: 180px; }
-#tablaRelojes td.estadoConexion .badge { white-space: normal; display: inline-block; }
-#tablaRelojes td:nth-child(7), #tablaRelojes th:nth-child(7) { font-size: 11px; }   /* Planta respaldo más chica */
+/* Catálogo de relojes compacto para que quepa sin scroll horizontal: datos secundarios
+   (tipo, ID, fecha de las horas) en una segunda línea chica. */
+#tablaRelojes td, #tablaRelojes th { font-size: 12px; vertical-align: middle; padding: 6px 7px; }
+#tablaRelojes th { white-space: nowrap; }
+#tablaRelojes .sub { display: block; font-size: 10.5px; opacity: .7; white-space: nowrap; }
+#tablaRelojes .nw { white-space: nowrap; }
+#tablaRelojes td.estadoCelda { min-width: 115px; max-width: 150px; }
+#tablaRelojes .estadoConexion .badge { white-space: normal; display: inline-block; text-align: left; }
+#tablaRelojes .btnActivo { padding: 1px 6px; font-size: 11px; margin-bottom: 3px; }
+#tablaRelojes td.planta { font-size: 11px; max-width: 150px; }
+#tablaRelojes td.acciones { white-space: nowrap; }
+#tablaRelojes td.acciones .btn { padding: 3px 7px; }
 html.modo-nocturno #modalUsuarios .modal-content,
 html.modo-nocturno #modalQuitar .modal-content,
 html.modo-nocturno #modalCopiaBorrar .modal-content { background: #23272e; color: #dfe3e8; }

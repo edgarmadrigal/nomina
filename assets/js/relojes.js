@@ -56,21 +56,19 @@ Modulo = {
             var error = r.ultimoError ? ' <i class="fa fa-exclamation-triangle text-danger" title="' + Modulo.fnEsc(r.ultimoError) + '"></i>' : '';
             html += '<tr' + (activo ? '' : ' style="opacity:.55;"') + '>';
             var etiqueta = '<i class="fa ' + (activo ? 'fa-check' : 'fa-ban') + '"></i> ' + (activo ? 'Activo' : 'Inactivo');
-            html += '<td class="text-center"><button class="btn btn-sm btnActivo ' + (activo ? 'btn-success' : 'btn-secondary') + '" data-id="' + r.id + '" data-activo="' + (activo ? 1 : 0) + '" title="Clic para ' + (activo ? 'desactivar' : 'activar') + '">' + etiqueta + '</button></td>';
-            html += '<td class="estadoConexion" data-id="' + r.id + '">' +
-                    (activo ? '<i class="fa fa-spinner fa-spin text-info"></i> Revisando...' : '<span class="text-muted">—</span>') + '</td>';
-            html += '<td>' + Modulo.fnEsc(r.descripcion) + '</td>';
-            html += '<td>' + (Modulo.tipos[r.sdk] || r.sdk) + '</td>';
-            html += '<td>' + Modulo.fnEsc(r.ip) + ' : ' + r.puerto + '</td>';
-            html += '<td>' + r.deviceId + '</td>';
-            html += '<td>' + r.idPlanta + ' - ' + Modulo.fnEsc(r.planta) + '</td>';
-            html += '<td>' + (r.fechaInicio || '') + '</td>';
-            html += '<td>' + (r.ultimaDescarga || '') + error + '</td>';
-            html += '<td>' + (r.ultimaChecada || '') + '</td>';
+            html += '<td class="estadoCelda"><button class="btn btn-sm btnActivo ' + (activo ? 'btn-success' : 'btn-secondary') + '" data-id="' + r.id + '" data-activo="' + (activo ? 1 : 0) + '" title="Clic para ' + (activo ? 'desactivar' : 'activar') + '">' + etiqueta + '</button>' +
+                    '<div class="estadoConexion" data-id="' + r.id + '">' +
+                    (activo ? '<i class="fa fa-spinner fa-spin text-info"></i> Revisando...' : '') + '</div></td>';
+            html += '<td>' + Modulo.fnEsc(r.descripcion) + '<span class="sub">' + Modulo.fnEsc(Modulo.tipos[r.sdk] || r.sdk) + '</span></td>';
+            html += '<td class="nw">' + Modulo.fnEsc(r.ip) + ' : ' + r.puerto + '<span class="sub">ID ' + Modulo.fnEsc(String(r.deviceId)) + '</span></td>';
+            html += '<td class="planta">' + r.idPlanta + ' - ' + Modulo.fnEsc(r.planta) + '</td>';
+            html += '<td class="nw">' + (r.fechaInicio || '') + '</td>';
+            html += '<td class="nw">' + Modulo.fnFechaHora(r.ultimaDescarga, error) + '</td>';
+            html += '<td class="nw">' + Modulo.fnFechaHora(r.ultimaChecada, '') + '</td>';
             html += '<td class="text-right">' + r.checadasHoy + '</td>';
             html += '<td class="celdaBajadas text-right" data-id="' + r.id + '" style="white-space:nowrap;">' +
                     (r.ultimoError ? Modulo.fnBadgeError(r.id) : Modulo.fnLinkBajadas(r.id, r.ultimasChecadas, false)) + '</td>';
-            html += '<td>';
+            html += '<td class="acciones">';
             html += '<button class="btn btn-sm btn-warning btnEditar" data-id="' + r.id + '" title="Editar"><i class="fa fa-edit"></i></button> ';
             html += '<button class="btn btn-sm btn-success btnDescargar" data-id="' + r.id + '" title="Descargar ahora"' + (activo ? '' : ' disabled') + '><i class="fa fa-download"></i></button> ';
             html += '<button class="btn btn-sm btn-info btnEmpleados" data-id="' + r.id + '" title="Ver empleados que checaron"><i class="fa fa-users"></i></button>';
@@ -78,9 +76,17 @@ Modulo = {
             html += '</tr>';
         });
         if (html === '') {
-            html = '<tr><td colspan="13" class="text-center">No hay relojes registrados.</td></tr>';
+            html = '<tr><td colspan="10" class="text-center">No hay relojes registrados.</td></tr>';
         }
         $('#cuerpoTablaRelojes').html(html);
+    },
+
+    /** "2026-12-10 12:45:09" → hora arriba y fecha chica abajo, para que la columna sea angosta. */
+    fnFechaHora: function (valor, extra) {
+        if (!valor) return extra || '';
+        var partes = String(valor).split(' ');
+        if (partes.length < 2) return Modulo.fnEsc(valor) + (extra || '');
+        return Modulo.fnEsc(partes[1]) + (extra || '') + '<span class="sub">' + Modulo.fnEsc(partes[0]) + '</span>';
     },
 
     /** Revisa en paralelo cada reloj activo y pinta su estado en la columna Conexión. */
