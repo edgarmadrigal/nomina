@@ -835,6 +835,14 @@ $(document).on('click', '#buscar', function (e) {
             e.preventDefault();
             ModuloChecada.fnDescargarReloj();
         });
+        // Reporte diario de registros (Excel estilo CrossChex) de la semana y planta seleccionadas
+        $(document).on('click', '#reporteDiario', function (e) {
+            e.preventDefault();
+            var NoSemana = $('#NoSemana').val(), anio = $('#anio').val();
+            if (!NoSemana || !anio) { alert('Elige la semana y el año.'); return; }
+            window.location = ModuloChecada.baseurl + 'checadasBiostar/reporteDiario?' +
+                $.param({ NoSemana: NoSemana, anio: anio, planta: $('#planta').val() || '' });
+        });
         $(document).on('click', '#descargarRelojGas', function (e) {
             e.preventDefault();
             ModuloChecada.fnDescargarRelojGas();

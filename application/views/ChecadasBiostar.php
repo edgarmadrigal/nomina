@@ -123,6 +123,16 @@
                                         </div>
                                     </div>
                                     <?php } ?>
+                                    <?php if (!empty($verReporteDiario)) { ?>
+                                    <div class="col-2">
+                                        <div class="form-group">
+                                                    <label style="font-weight: bold!important;"> &nbsp; </label><br>
+                                                    <button id="reporteDiario" class="btn" style="background:#2e7d32; color:#fff;" title="Excel como el de CrossChex: checadas de cada día, veces y horas trabajadas de la semana seleccionada">
+                                                        <i class="fa fa-file-excel-o"></i> Reporte diario
+                                                    </button>
+                                        </div>
+                                    </div>
+                                    <?php } ?>
 									<!--
                                     <div class="col-2" >
                                         <div class="form-group">
