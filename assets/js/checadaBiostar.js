@@ -397,7 +397,39 @@ ModuloChecada = {
             ModuloChecada.fnAplicarColumnas();
         });
     }
-    //Construye la tabla 
+    /**
+     * Barra de scroll también ARRIBA de la tabla (sincronizada con la de abajo) y un aviso de que
+     * hay que moverla para ver de lunes a domingo. Solo se muestran si la tabla no cabe a lo ancho.
+     */
+    , fnScrollDoble: function () {
+        var $abajo = $('#example').closest('.cb-scroll');
+        if (!$abajo.length) return;
+        var $arriba = $abajo.prev('.cb-scroll-top');
+        if (!$arriba.length) {
+            $abajo.before(
+                '<div class="cb-scroll-aviso"><i class="fa fa-arrows-h"></i> La semana no cabe completa: ' +
+                'mueve la barra azul (arriba o abajo) hacia la derecha para ver de <b>lunes a domingo</b>. ' +
+                '<span class="cb-scroll-tip">También con <b>Shift + rueda del ratón</b>.</span></div>' +
+                '<div class="cb-scroll-top"><div></div></div>');
+            $arriba = $abajo.prev('.cb-scroll-top');
+            // Solo se copia si es distinto: así una barra no rebota a la otra
+            $arriba.on('scroll', function () {
+                if ($abajo.scrollLeft() !== $arriba.scrollLeft()) $abajo.scrollLeft($arriba.scrollLeft());
+            });
+            $abajo.on('scroll', function () {
+                if ($arriba.scrollLeft() !== $abajo.scrollLeft()) $arriba.scrollLeft($abajo.scrollLeft());
+            });
+            $(window).on('resize', function () { ModuloChecada.fnScrollDoble(); });
+        }
+        var ancho = $('#example')[0].scrollWidth, visible = $abajo[0].clientWidth;
+        $arriba.children('div').width(ancho);
+        var sobra = ancho > visible + 2;
+        $arriba.toggle(sobra);
+        $abajo.prevAll('.cb-scroll-aviso').first().toggle(sobra);
+        $arriba.scrollLeft($abajo.scrollLeft());
+    }
+
+    //Construye la tabla
     , fnConstruitTabla: function () {
         
         table=$('#example').DataTable({
@@ -407,9 +439,10 @@ ModuloChecada = {
                 "draw": true,
                 "order": [[ 5, "asc" ]],
                 "iDisplayLength": 10
-                // En el celular las horas se ven sin segundos (07:59) para que quepa más; Copy/Excel/CSV no cambian
+                // En celular y laptop las horas se ven sin segundos (07:59) para que quepa más; Copy/Excel/CSV no cambian
                 , "drawCallback": function () {
-                    if (!window.matchMedia || !window.matchMedia('(max-width: 767px)').matches) return;
+                    setTimeout(ModuloChecada.fnScrollDoble, 0);
+                    if (!window.matchMedia || !window.matchMedia('(max-width: 1600px)').matches) return;
                     $('#example tbody td').each(function () {
                         if (this.children.length) return;
                         var t = this.textContent, c = t.replace(/^\s*(\d{2}:\d{2}):\d{2}\s*$/, '$1');
@@ -530,7 +563,8 @@ ModuloChecada = {
                     "sSortAscending": ": Activar para ordenar la columna de manera ascendente",
                     "sSortDescending": ": Activar para ordenar la columna de manera descendente"
                 }
-                ,"dom": '<"top"flBip<"clear">>rt<"bottom"flBip<"clear">>'
+                // La tabla va dentro de .cb-scroll (recuadro con scroll propio); abajo solo el conteo y las páginas
+                ,"dom": '<"top"flBip<"clear">>r<"cb-scroll"t><"bottom"ip<"clear">>'
                 ,buttons: [
                     $.extend( true, {}, buttonCommon, {
                         extend: 'copyHtml5',

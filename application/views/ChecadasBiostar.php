@@ -482,6 +482,51 @@ a.chk-vac-chk:hover { background: #ef6c00; color: #fff !important; }
     #example tfoot { display: none; }
     #example .chk-falta, #example .chk-vac-chk { padding: 0 3px; font-size: 9px; }
 }
+/* Tabla dentro de un recuadro del alto de la pantalla: la barra horizontal queda siempre a la
+   vista (no hasta abajo de la página) y los encabezados se quedan fijos al bajar. */
+/* Barra de scroll arriba (sincronizada con la de abajo) y aviso para moverse por la semana */
+.cb-scroll-aviso {
+    display: none; margin: 6px 0 4px; padding: 6px 12px; border-radius: 6px; font-size: 12.5px;
+    background: linear-gradient(90deg, #e3f2fd, #f5fbff); border: 1px solid #90caf9; color: #0d47a1 !important;
+}
+.cb-scroll-aviso b { color: inherit !important; }
+.cb-scroll-aviso .fa { margin-right: 4px; animation: cbVaiven 1.6s ease-in-out infinite; display: inline-block; }
+.cb-scroll-tip { opacity: .75; margin-left: 4px; }
+@keyframes cbVaiven { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(3px); } }
+.cb-scroll-top { display: none; overflow-x: auto; overflow-y: hidden; height: 14px; margin-bottom: 2px; }
+.cb-scroll-top > div { height: 1px; }
+/* Barras más gruesas, azules y redondeadas (Chrome/Edge) para que se vean y se agarren fácil */
+.cb-scroll-top::-webkit-scrollbar, .cb-scroll::-webkit-scrollbar { height: 12px; width: 10px; }
+.cb-scroll-top::-webkit-scrollbar-track, .cb-scroll::-webkit-scrollbar-track { background: #e8eef4; border-radius: 6px; }
+.cb-scroll-top::-webkit-scrollbar-thumb, .cb-scroll::-webkit-scrollbar-thumb { background: #42a5f5; border-radius: 6px; border: 2px solid #e8eef4; }
+.cb-scroll-top::-webkit-scrollbar-thumb:hover, .cb-scroll::-webkit-scrollbar-thumb:hover { background: #1e88e5; }
+.cb-scroll-top, .cb-scroll { scrollbar-color: #42a5f5 #e8eef4; }   /* Firefox */
+html.modo-nocturno .cb-scroll-aviso { background: linear-gradient(90deg, #1c2b3d, #222935); border-color: #35608f; color: #9ecbff !important; }
+html.modo-nocturno .cb-scroll-top::-webkit-scrollbar-track, html.modo-nocturno .cb-scroll::-webkit-scrollbar-track { background: #2b3038; }
+html.modo-nocturno .cb-scroll-top::-webkit-scrollbar-thumb, html.modo-nocturno .cb-scroll::-webkit-scrollbar-thumb { border-color: #2b3038; }
+@media only screen and (min-width: 768px) {
+    .cb-scroll { overflow: auto; max-height: calc(100vh - 170px); }
+    #example { margin: 0 !important; }
+    #example thead { position: sticky; top: 0; z-index: 4; }
+    #example thead th, #example thead td { background-color: #fff; }
+    #example tfoot { display: none; }   /* repetía encabezados y buscadores de arriba */
+}
+/* Laptops: letra, columnas y renglones más compactos */
+@media only screen and (min-width: 768px) and (max-width: 1600px) {
+    #example { font-size: 11.5px; }
+    #example th, #example td { padding: 3px 5px !important; line-height: 1.25; }
+    #example thead tr:first-child td { font-size: 13px !important; padding: 2px !important; }
+    #example thead th { font-size: 11px; }
+    #example thead th input { width: 100%; min-width: 0; max-width: 80px; font-size: 10.5px; padding: 1px 3px; box-sizing: border-box; }
+    #example th:nth-child(1), #example td:nth-child(1) { width: 52px; min-width: 52px; max-width: 52px; }
+    #example th:nth-child(2), #example td:nth-child(2) {
+        width: 175px; min-width: 175px; max-width: 175px; text-overflow: ellipsis;
+    }
+    #example thead th:nth-child(2), #example thead td:nth-child(2), #example tbody td:nth-child(2),
+    #example tfoot th:nth-child(2), #example tfoot td:nth-child(2) { left: 52px; }
+    #example th:nth-child(2) input { max-width: 160px; }
+    #example .chk-falta, #example .chk-festivo, #example .chk-vac-chk { padding: 0 4px; font-size: 10px; }
+}
 @media only screen and (min-width: 1000px) {
     .table-responsive {
         overflow-x: visible;
