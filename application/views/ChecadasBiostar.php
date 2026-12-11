@@ -113,6 +113,15 @@
                                                     </button>
                                         </div>
                                     </div>
+                                    <?php } elseif (!empty($verRelojesGas)) { ?>
+                                    <div class="col-2">
+                                        <div class="form-group">
+                                                    <label style="font-weight: bold!important;"> &nbsp; </label><br>
+                                                    <button id="descargarRelojGas" class="btn btn-success" title="Baja las checadas del reloj de la gasolinera donde está la laptop">
+                                                        <i class="fa fa-download"></i> Descargar del reloj
+                                                    </button>
+                                        </div>
+                                    </div>
                                     <?php } ?>
 									<!--
                                     <div class="col-2" >

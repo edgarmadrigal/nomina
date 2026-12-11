@@ -28,6 +28,8 @@ class ChecadasBiostar extends CI_Controller {
 			$data['user'] = $this->session->userdata['login']['user'];
 			// "Descargar del reloj" y "Última descarga por reloj": solo Torreón y con permiso de Relojes Checadores
 			$data['verRelojes'] = $this->puedeVerRelojes();
+			// Gasolineras: su propio "Descargar del reloj" (relojes Anviz de sus empresas, vía Relojes Gasolineras)
+			$data['verRelojesGas'] = !$data['verRelojes'] && $this->puedeVerRelojesGasolineras();
            /// $data['checadas'] =json_encode( $this->ChecadaBiostar->consulta(NULL,NULL,NULL,NULL,NULL,NULL));
             if ($this->session->userdata['login']['exito']) {
 				$this->load->view('header', $data);
@@ -368,6 +370,15 @@ public function ultimoProceso()
         if (!$this->usuarioEsTorreon()) return false;
         $this->load->model('PermisoModel');
         return $this->PermisoModel->puedeVerRelojes();
+    }
+
+    /** Admin o con permiso de Catálogos > Relojes Gasolineras, y que vea alguna gasolinera. */
+    private function puedeVerRelojesGasolineras(){
+        $u = $this->session->userdata['login']['user'];
+        if (!isset($u->id) || !$this->plantasGasolineras()) return false;
+        if (isset($u->idPerfil) && (int) $u->idPerfil === 1) return true;
+        $this->load->model('PermisoModel');
+        return $this->PermisoModel->tieneOpcion((int) $u->id, 'RelojesGasolineras');
     }
 
     // Los relojes que descarga RelojSync son de Torreón: solo usuarios cuya planta tiene empresas.esTorreon = 1

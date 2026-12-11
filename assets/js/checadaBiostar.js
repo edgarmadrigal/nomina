@@ -219,6 +219,42 @@ ModuloChecada = {
             ModuloChecada.fnResumenRelojes();
         });
     }
+    /**
+     * Gasolineras: baja los relojes Anviz de sus empresas (RelojesGasolineras/descargar). Solo contesta
+     * el reloj de la gasolinera donde está la laptop; el otro "no contesta" es normal.
+     * Si entraron checadas nuevas, ofrece procesar la semana seleccionada.
+     */
+    , fnDescargarRelojGas: function () {
+        $.blockUI({ message: '<h1><img src="assets/js/busy.gif" /> Descargando checadas del reloj...</h1>' });
+        $.ajax({
+            url: ModuloChecada.baseurl + 'RelojesGasolineras/descargar',
+            type: 'post',
+            dataType: 'json'
+        }).done(function (res) {
+            $.unblockUI();
+            var bien = [], sinRespuesta = [], nuevas = 0, otros = [];
+            $.each(String(res.mensaje || '').split('\n'), function (i, l) {
+                var m;
+                if ((m = /^(.*?) \([\d.]+\): (\d+) eventos nuevos/.exec(l))) bien.push(m[1] + ': ' + m[2] + ' checada(s) leída(s)');
+                else if ((m = /ERROR (.*?) \([\d.]+\):.*no contesta/.exec(l))) sinRespuesta.push(m[1]);
+                else if ((m = /Checadas insertadas: (\d+)/.exec(l))) nuevas += parseInt(m[1], 10);
+                else if (/ERROR/.test(l)) otros.push(l);
+            });
+            var txt = '';
+            if (bien.length) txt += 'Reloj descargado:\n  ' + bien.join('\n  ') + '\n\nChecadas nuevas en el sistema: ' + nuevas + '\n';
+            if (sinRespuesta.length) txt += (txt ? '\n' : '') + 'No contestó (la laptop no está en esa gasolinera o está apagada):\n  ' + sinRespuesta.join('\n  ') + '\n';
+            if (otros.length) txt += '\n' + otros.join('\n') + '\n';
+            if (!txt) txt = res.mensaje || 'Sin respuesta.';
+            if (nuevas > 0) {
+                if (confirm(txt + '\n¿Procesar ahora la semana seleccionada para que salgan en el reporte?')) $('#procesarSemana').trigger('click');
+            } else {
+                alert(txt);
+            }
+        }).fail(function () {
+            $.unblockUI();
+            alert('No se pudo descargar del reloj.');
+        });
+    }
     // ---- Resumen de relojes (última descarga de cada uno) ----
     , relojes: []
     , fnEsc: function (t) {
@@ -798,6 +834,10 @@ $(document).on('click', '#buscar', function (e) {
         $(document).on('click', '#descargarReloj', function (e) {
             e.preventDefault();
             ModuloChecada.fnDescargarReloj();
+        });
+        $(document).on('click', '#descargarRelojGas', function (e) {
+            e.preventDefault();
+            ModuloChecada.fnDescargarRelojGas();
         });
 
         $(document).on('click', '#actualizarNomi', function (e) {
