@@ -132,6 +132,14 @@
                                                     </button>
                                         </div>
                                     </div>
+                                    <div class="col-2">
+                                        <div class="form-group">
+                                                    <label style="font-weight: bold!important;"> &nbsp; </label><br>
+                                                    <button id="listaAsistencia" class="btn" style="background:#6a1b9a; color:#fff;" title="Excel con una letra de color por día (A, D, F, V, R...) y OBSERVACION, de la semana seleccionada (ya procesada)">
+                                                        <i class="fa fa-th"></i> Lista de asistencia
+                                                    </button>
+                                        </div>
+                                    </div>
                                     <?php } ?>
 									<!--
                                     <div class="col-2" >
@@ -503,6 +511,11 @@ a.chk-vac-chk:hover { background: #ef6c00; color: #fff !important; }
 }
 /* Tabla dentro de un recuadro del alto de la pantalla: la barra horizontal queda siempre a la
    vista (no hasta abajo de la página) y los encabezados se quedan fijos al bajar. */
+/* Leyenda de colores de las gasolineras (A, D, F, V...) */
+#cbLeyendaGas { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 6px 0 2px; font-size: 12px; }
+#cbLeyendaGas .cb-ley { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+#cbLeyendaGas .cb-ley-c { display: inline-block; min-width: 24px; text-align: center; font-weight: bold; color: #000 !important;
+    border: 1px solid rgba(0,0,0,.35); border-radius: 3px; padding: 0 4px; }
 /* Barra de scroll arriba (sincronizada con la de abajo) y aviso para moverse por la semana */
 .cb-scroll-aviso {
     display: none; margin: 6px 0 4px; padding: 6px 12px; border-radius: 6px; font-size: 12.5px;

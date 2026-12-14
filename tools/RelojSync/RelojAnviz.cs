@@ -18,17 +18,38 @@ internal static class RelojAnviz
     const int TIMEOUT_LECTURA  = 20000;
     static readonly DateTime EPOCA = new(2000, 1, 2);
 
+    /// <summary>Hasta 4 pings (2 s c/u) al reloj; termina en cuanto contestan 2. No falla si no contestan.</summary>
+    static void Despertar(string ip)
+    {
+        using var ping = new System.Net.NetworkInformation.Ping();
+        int ok = 0;
+        for (int i = 0; i < 4 && ok < 2; i++)
+        {
+            try { if (ping.Send(ip, 2000).Status == System.Net.NetworkInformation.IPStatus.Success) ok++; }
+            catch (System.Net.NetworkInformation.PingException) { }
+        }
+    }
+
     sealed class Conexion : IDisposable
     {
-        readonly TcpClient _tcp = new();
+        TcpClient _tcp = new();
         readonly NetworkStream _s;
         readonly uint _dev;
 
         public Conexion(string ip, int puerto, long deviceId)
         {
             _dev = (uint)deviceId;
+            // Los relojes de las gasolineras (por Tailscale) solo contestan después de hacerles ping:
+            // se "despiertan" antes de conectar y, si aun así no abre, se vuelve a intentar una vez.
+            Despertar(ip);
             if (!_tcp.ConnectAsync(ip, puerto).Wait(TIMEOUT_CONEXION))
-                throw new InvalidOperationException($"El reloj {ip}:{puerto} no contesta (¿está prendida la PC de la gasolinera?).");
+            {
+                _tcp.Dispose();
+                _tcp = new TcpClient();
+                Despertar(ip);
+                if (!_tcp.ConnectAsync(ip, puerto).Wait(TIMEOUT_CONEXION))
+                    throw new InvalidOperationException($"El reloj {ip}:{puerto} no contesta (¿está prendida la PC de la gasolinera?).");
+            }
             _s = _tcp.GetStream();
             _s.ReadTimeout = TIMEOUT_LECTURA;
             _s.WriteTimeout = TIMEOUT_LECTURA;

@@ -433,6 +433,35 @@ ModuloChecada = {
             ModuloChecada.fnAplicarColumnas();
         });
     }
+    /** Letras de la lista de asistencia de gasolineras (los mismos colores del Excel). A no se pinta. */
+    , codigosGas: {
+        'A':  { texto: 'Asistencia', fondo: '', letra: '' },
+        'R':  { texto: 'Retardo', fondo: '#FFFF00', letra: '#000' },
+        'D':  { texto: 'Descanso', fondo: '#00B0F0', letra: '#000' },
+        'DT': { texto: 'Descanso trabajado', fondo: '#DDEBF7', letra: '#000' },
+        'DX': { texto: 'Doble turno', fondo: '#F8A5A5', letra: '#000' },
+        'F':  { texto: 'Falta', fondo: '#FF8A80', letra: '#000' },
+        'V':  { texto: 'Vacaciones', fondo: '#D9B3E6', letra: '#000' },
+        'IN': { texto: 'Incapacidad', fondo: '#FFC000', letra: '#000' },
+        '*':  { texto: 'Trabajó en la otra gasolinera', fondo: '#FFE0A3', letra: '#000' },
+        'NI': { texto: 'Nuevo ingreso', fondo: '#FF33CC', letra: '#000' },
+        '.':  { texto: 'Aún no ingresaba', fondo: '#FCE4D6', letra: '#000' },
+        'FE': { texto: 'Festivo', fondo: '#C6EFCE', letra: '#000' }
+    }
+    /** Leyenda de colores arriba de la tabla, solo si hay empleados de gasolineras en la consulta. */
+    , fnLeyendaGas: function () {
+        var hay = $.grep(ModuloChecada.datosTablaChecadas || [], function (r) { return r && r.CodigoLunes !== undefined; }).length > 0;
+        var $l = $('#cbLeyendaGas');
+        if (!hay) { $l.remove(); return; }
+        if ($l.length) return;
+        var html = '<div id="cbLeyendaGas"><b>Colores:</b>';
+        $.each(ModuloChecada.codigosGas, function (cod, info) {
+            if (!info.fondo) return;
+            html += '<span class="cb-ley"><span class="cb-ley-c" style="background:' + info.fondo + ';">' + cod + '</span>' + info.texto + '</span>';
+        });
+        $('#example').closest('.cb-scroll').prevAll('.cb-scroll-aviso').first().before(html + '</div>');
+        if (!$('#cbLeyendaGas').length) $('#example').closest('.cb-scroll').before(html + '</div>');
+    }
     /**
      * Barra de scroll también ARRIBA de la tabla (sincronizada con la de abajo) y un aviso de que
      * hay que moverla para ver de lunes a domingo. Solo se muestran si la tabla no cabe a lo ancho.
@@ -476,8 +505,23 @@ ModuloChecada = {
                 "order": [[ 5, "asc" ]],
                 "iDisplayLength": 10
                 // En celular y laptop las horas se ven sin segundos (07:59) para que quepa más; Copy/Excel/CSV no cambian
+                // Gasolineras: cada día se pinta del color de su letra (A, D, F, V...), como su lista de asistencia
+                , "createdRow": function (row, data, dataIndex, cells) {
+                    if (!data || data.CodigoLunes === undefined || !cells) return;
+                    $.each(['Lunes', 'Martes', 'Miercoles', 'Jueves', 'Viernes', 'Sabado', 'Domingo'], function (i, dia) {
+                        var info = ModuloChecada.codigosGas[data['Codigo' + dia]];
+                        if (!info || !info.fondo) return;
+                        for (var c = 8 + i * 4; c < 12 + i * 4; c++) {
+                            if (!cells[c]) continue;
+                            cells[c].style.setProperty('background-color', info.fondo, 'important');
+                            cells[c].style.setProperty('color', info.letra, 'important');
+                            cells[c].title = data['Codigo' + dia] + ' = ' + info.texto;
+                        }
+                    });
+                }
                 , "drawCallback": function () {
                     setTimeout(ModuloChecada.fnScrollDoble, 0);
+                    ModuloChecada.fnLeyendaGas();
                     if (!window.matchMedia || !window.matchMedia('(max-width: 1600px)').matches) return;
                     $('#example tbody td').each(function () {
                         if (this.children.length) return;
@@ -841,6 +885,14 @@ $(document).on('click', '#buscar', function (e) {
             var NoSemana = $('#NoSemana').val(), anio = $('#anio').val();
             if (!NoSemana || !anio) { alert('Elige la semana y el año.'); return; }
             window.location = ModuloChecada.baseurl + 'checadasBiostar/reporteDiario?' +
+                $.param({ NoSemana: NoSemana, anio: anio, planta: $('#planta').val() || '' });
+        });
+        // Lista de asistencia de gasolineras (Excel con letras de color por día)
+        $(document).on('click', '#listaAsistencia', function (e) {
+            e.preventDefault();
+            var NoSemana = $('#NoSemana').val(), anio = $('#anio').val();
+            if (!NoSemana || !anio) { alert('Elige la semana y el año.'); return; }
+            window.location = ModuloChecada.baseurl + 'checadasBiostar/listaAsistencia?' +
                 $.param({ NoSemana: NoSemana, anio: anio, planta: $('#planta').val() || '' });
         });
         $(document).on('click', '#descargarRelojGas', function (e) {
