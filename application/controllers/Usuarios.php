@@ -123,7 +123,7 @@ class Usuarios extends CI_Controller {
         $error = $this->revisarCambio($id, $data, false);
         if ($error) { echo json_encode(array('exito' => false, 'mensaje' => $error)); return; }
         $ok = $this->Usuario->update_usuario($id, $data);
-        if ($ok) $this->guardarPlantas($id, (int) $data['idPlanta']);
+        if ($ok) { $this->guardarPlantas($id, (int) $data['idPlanta']); $this->guardarOpciones($id); }
         echo $ok;
     }
 
@@ -155,7 +155,7 @@ class Usuarios extends CI_Controller {
         $dt['exito'] = $this->Usuario->insert_usuario($data);
         if ($dt['exito']) {
             $nuevo = $this->db->query("SELECT id FROM dbo.usuarios WHERE usuario = ?", array(trim((string) $data['usuario'])))->row_array();
-            if ($nuevo) $this->guardarPlantas((int) $nuevo['id'], (int) $data['idPlanta']);
+            if ($nuevo) { $this->guardarPlantas((int) $nuevo['id'], (int) $data['idPlanta']); $this->guardarOpciones((int) $nuevo['id']); }
         }
         echo $dt['exito'];
     }
@@ -184,6 +184,20 @@ class Usuarios extends CI_Controller {
 		if ($ids && $principal > 0 && !in_array($principal, $ids, true)) $ids[] = $principal;
 		$this->load->model('PermisoModel');
 		$this->PermisoModel->guardarEmpresas($id, $ids);
+    }
+
+    /**
+     * Pantallas del menú que puede usar (post conPermisos=1 y opciones[]), desde la misma ventana del usuario.
+     * Solo el administrador; las plantas ya las guardó guardarPlantas y se conservan.
+     */
+    private function guardarOpciones($id)
+    {
+		if ($this->input->post('conPermisos') !== '1' || $id <= 0) return;
+		$u = $this->usuarioActual();
+		if (!$u || !isset($u->idPerfil) || $u->idPerfil != 1) return;   // sin echo: la respuesta de edit/insert es solo el resultado
+		$this->load->model('PermisoModel');
+		$actual = $this->PermisoModel->permisosUsuario($id, true);
+		$this->PermisoModel->guardar($id, array_map('intval', (array) $this->input->post('opciones')), $actual['empresas']);
     }
 
     /**

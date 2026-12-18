@@ -57,7 +57,7 @@
     <!-- ============================================================== -->
     <div class="modal fade" id="myModal_agregar" tabindex="-1" role="dialog" aria-labelledby="myModal_categoriasLabel"
          aria-hidden="true">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-lg" style="max-width:1050px;">
             <div class="modal-content">
                 <div class="modal-header">
                     <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span
@@ -68,6 +68,7 @@
                         <form id="formulario" class="cmxform" method="get" action="">
                         <fieldset>
                             <input id="id" type="text" style="display:none;">
+                            <div class="row"><div class="col-lg-5">
                             <div class="row">
                                 <div class="col-md-12">
                                     <div class="form-group">
@@ -130,9 +131,17 @@
                                         </div>
                                         <div class="up-items"></div>
                                     </div>
-                                    <small class="text-muted up-ayuda">La planta principal siempre se incluye. Es lo mismo que "Empresas" en Permisos.</small>
+                                    <small class="text-muted up-ayuda">La planta principal siempre se incluye.</small>
                                 </div>
                             </div> 
+                            </div>
+                            <div class="col-lg-7 up-permisos">
+                                <label style="font-weight: bold!important;">Pantallas que puede usar</label>
+                                <select class="custom-select mb-2" id="permisosCopiarDe" title="Copia las pantallas y plantas de otro usuario"></select>
+                                <div id="permisosOpciones"></div>
+                                <small class="text-muted d-block">Los cambios se aplican la próxima vez que el usuario cambie de pantalla.</small>
+                            </div>
+                            </div>
                             </fieldset>
                         </form>                        
                     </div>
@@ -178,45 +187,6 @@
         </div>
     </div>
 
-    <!-- Modal Permisos -->
-    <div class="modal fade" id="modalPermisos" tabindex="-1" role="dialog" aria-hidden="true">
-        <div class="modal-dialog modal-lg" role="document" style="max-width:1000px;">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="permisosTitulo">Permisos</h5>
-                    <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-                </div>
-                <div class="modal-body">
-                    <input type="hidden" id="permisosIdUsuario">
-                    <div class="row align-items-end mb-2">
-                        <div class="col-6">
-                            <label style="font-weight:bold!important;">Copiar permisos de otro usuario</label>
-                            <select class="custom-select" id="permisosCopiarDe"></select>
-                        </div>
-                        <div class="col-6 text-right">
-                            <small class="text-muted">Los cambios se aplican la próxima vez que el usuario cambie de pantalla.</small>
-                        </div>
-                    </div>
-                    <div class="row">
-                        <div class="col-7" id="permisosOpciones" style="max-height:480px; overflow-y:auto;"></div>
-                        <div class="col-5" style="max-height:480px; overflow-y:auto;">
-                            <h6 style="font-weight:bold; border-bottom:1px solid #ddd; padding-bottom:4px;">Empresas que puede consultar</h6>
-                            <label class="custom-control custom-checkbox">
-                                <input type="checkbox" class="custom-control-input" id="permisosTodasEmpresas">
-                                <span class="custom-control-label"><b>Todas las empresas</b></span>
-                            </label>
-                            <div id="permisosEmpresas"></div>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancelar</button>
-                    <button type="button" class="btn btn-success" id="btnGuardarPermisos">Guardar permisos</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
     <script src="assets/js/usuarios.js?v=<?php echo filemtime(FCPATH.'assets/js/usuarios.js'); ?>"></script>
 <style>
 #myModal_agregar .up-bloque { margin-bottom: 10px; }
@@ -233,6 +203,9 @@
 #myModal_agregar .up-item.up-principal { opacity: .7; }
 #myModal_agregar .up-item input[type=checkbox] { position: static !important; left: auto !important; opacity: 1 !important; visibility: visible !important; display: inline-block !important; width: auto !important; height: auto !important; flex: 0 0 auto; margin: 0 6px 0 0; }
 #myModal_agregar .up-ayuda { display: block; font-size: 12px; }
+#myModal_agregar .up-permisos { max-height: 640px; overflow-y: auto; }
+#myModal_agregar .up-permisos > label { display: block !important; float: none !important; width: 100%; }
+#myModal_agregar .up-permisos .custom-control { float: none !important; }
 </style>
     <script src="assets/js/usuariosPermisos.js?v=<?php echo filemtime(FCPATH.'assets/js/usuariosPermisos.js'); ?>"></script>
 

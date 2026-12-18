@@ -119,6 +119,7 @@ var Contrasena = {
             $('#password').val('');
             $('#id').val(id_edit);
             Contrasena.fnModo(false);
+            Permisos.fnCargar(id_edit);
             document.getElementById("drop-remove").checked = false;
             var x = document.getElementById("password");
             x.type = "password";   
@@ -449,7 +450,7 @@ var Contrasena = {
                         url: base_url+'usuarios/edit',
                         type: 'post',
                         dataType: 'json',
-                        data: {
+                        data: $.extend({
                             'id': id,
                             'usuario': usuario,
                             'nombre':nombre,
@@ -457,7 +458,7 @@ var Contrasena = {
                             'idPerfil': idPerfil,
                             'idPlanta': idPlanta,
                             'plantas': plantas,
-                        }
+                        }, Permisos.fnDatos())
                     }).done(function (data) {
                         if (data && data.mensaje) {
                             swal({ title: "No se guardó", text: data.mensaje, icon: "warning" });
@@ -494,14 +495,14 @@ var Contrasena = {
                         url: base_url+'usuarios/insert',
                         type: 'post',
                         dataType: 'json',
-                        data: {
+                        data: $.extend({
                             'usuario': usuario,
                             'nombre':nombre,
                             'password': password,
                             'idPerfil': idPerfil,
                             'idPlanta': idPlanta,
                             'plantas': plantas,
-                        }
+                        }, Permisos.fnDatos())
                     }).done(function (data) {
                         if (data && data.mensaje) {
                             swal({ title: "No se guardó", text: data.mensaje, icon: "warning" });
@@ -562,6 +563,7 @@ var Contrasena = {
             });
             
             UsuPlantas.fnCargar(0, null);
+            Permisos.fnCargar(0);
         });
     });
 })(jQuery);
