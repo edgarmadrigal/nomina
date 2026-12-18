@@ -174,6 +174,9 @@ internal sealed class Sincronizador(string conexion)
             case "AN":
                 reloj = RelojAnviz.Hora(d.Ip, d.Puerto, d.DeviceId);
                 break;
+            case "ZK":
+                reloj = RelojZK.Hora(d.Ip, d.Puerto);
+                break;
             default:
                 using (var r2 = Conectar2(d)) reloj = TimeZoneInfo.ConvertTimeFromUtc(r2.HoraUtc(), tz);
                 break;
@@ -204,6 +207,10 @@ internal sealed class Sincronizador(string conexion)
                 antes = RelojAnviz.Hora(d.Ip, d.Puerto, d.DeviceId);
                 RelojAnviz.PonerHora(d.Ip, d.Puerto, d.DeviceId, TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz));
                 break;
+            case "ZK":
+                antes = RelojZK.Hora(d.Ip, d.Puerto);
+                RelojZK.PonerHora(d.Ip, d.Puerto, TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz));
+                break;
             default:
                 using (var r2 = Conectar2(d))
                 {
@@ -229,6 +236,7 @@ internal sealed class Sincronizador(string conexion)
             "BS1" => BorrarBS1(d),
             "HV"  => BorrarHV(d),
             "AN"  => throw new InvalidOperationException("En los relojes Anviz no se borran las checadas desde aquí (se siguen usando con CrossChex)."),
+            "ZK"  => throw new InvalidOperationException("En los relojes ZKTeco no se borran las checadas desde aquí (por si también se usan con ZKTime / BioTime)."),
             _     => BorrarBS2(d),
         };
         ActualizarEstado(d.DeviceId, null, inicio);
@@ -305,6 +313,7 @@ internal sealed class Sincronizador(string conexion)
 
     // ------------------------------------------------------------------ usuarios del reloj
 
+    const string SIN_ALTAS_ZK = "En los relojes ZKTeco las altas y bajas se hacen en el reloj o en ZKTime / BioTime.";
     const string SIN_ALTAS_BS1 = "El FaceStation de primera generación requiere enrolar al empleado con su rostro directamente en el reloj.";
 
     public List<UsuarioReloj> Usuarios(long deviceId)
@@ -313,6 +322,7 @@ internal sealed class Sincronizador(string conexion)
         switch (d.Sdk)
         {
             case "HV": return RelojHanvon.Usuarios(d.Ip, d.Puerto);
+            case "ZK": return RelojZK.Usuarios(d.Ip, d.Puerto);
             case "BS1":
                 using (var r = Conectar1(d)) return r.Usuarios();
             default:
@@ -327,6 +337,7 @@ internal sealed class Sincronizador(string conexion)
         {
             case "HV": return RelojHanvon.Alta(d.Ip, d.Puerto, lista);
             case "BS1": throw new InvalidOperationException(SIN_ALTAS_BS1);
+            case "ZK": throw new InvalidOperationException(SIN_ALTAS_ZK);
             default:
                 using (var r = Conectar2(d)) return UsuariosBS2.Alta(r, lista);
         }
@@ -340,6 +351,7 @@ internal sealed class Sincronizador(string conexion)
         switch (d.Sdk)
         {
             case "HV": return RelojHanvon.Baja(d.Ip, d.Puerto, ids);
+            case "ZK": throw new InvalidOperationException(SIN_ALTAS_ZK);
             case "BS1":
                 using (var r = Conectar1(d)) return r.Baja(ids);
             default:
@@ -689,6 +701,7 @@ internal sealed class Sincronizador(string conexion)
         "BS1" => DescargarBS1(d),
         "HV"  => DescargarHV(d),
         "AN"  => DescargarAN(d),
+        "ZK"  => DescargarZK(d),
         _     => DescargarBS2(d),
     };
 
@@ -763,7 +776,16 @@ internal sealed class Sincronizador(string conexion)
         return GuardarLocales(d, eventos, e => e.Usuario != 0);
     }
 
-    /// <summary>Guarda eventos cuya fecha ya viene en hora local (BioStar 1, Hanvon y Anviz).</summary>
+    /// <summary>ZKTeco: se lee todo el registro del reloj (no se borra) y se guarda desde el segundo de la última descargada.</summary>
+    int DescargarZK(Dispositivo d)
+    {
+        var desde = Evento1.FechaDeId(d.UltimoEventoId);
+        if (DateTime.UnixEpoch.AddSeconds(desde) > LimiteFuturo()) desde = 0;
+        var eventos = RelojZK.LeerEventos(d.Ip, d.Puerto, d.DeviceId).Where(e => e.Fecha >= desde).ToList();
+        return GuardarLocales(d, eventos, e => e.Usuario != 0);
+    }
+
+    /// <summary>Guarda eventos cuya fecha ya viene en hora local (BioStar 1, Hanvon, Anviz y ZKTeco).</summary>
     int GuardarLocales(Dispositivo d, List<Evento1> nuevos, Func<Evento1, bool>? esChecada = null)
     {
         // Eventos con fecha futura (el reloj tuvo mal la hora) no se guardan: el cursor se arma

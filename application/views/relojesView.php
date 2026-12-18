@@ -88,6 +88,7 @@
                             <option value="BS1">Suprema FaceStation / BioStar 1 (puerto 1470)</option>
                             <option value="HV">FaceGo / Hanvon (puerto 9922)</option>
                             <option value="AN">Anviz / CrossChex (puerto 5010)</option>
+                            <option value="ZK">ZKTeco / ZKTime (puerto 4370)</option>
                         </select>
                     </div>
                 </div>

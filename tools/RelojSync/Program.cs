@@ -58,14 +58,15 @@ if (args.Length >= 2 && args[0] == "probe1u")
 
 if (args.Length >= 4 && args[0] == "detectar")
 {
-    // Para el catálogo web: RelojSync detectar <BS2|BS1|HV> <ip> <puerto>  ->  "ID=<deviceId>"
+    // Para el catálogo web: RelojSync detectar <BS2|BS1|HV|AN|ZK> <ip> <puerto>  ->  "ID=<deviceId>"
     try
     {
         string id = args[1] switch
         {
             "BS1" => new Func<string>(() => { using var r1 = new Reloj1(args[2], int.Parse(args[3])); return r1.DeviceId.ToString(); })(),
             "HV"  => RelojHanvon.ObtenerId(args[2], int.Parse(args[3])),
-            _     => new Func<string>(() => { using var r2 = new Reloj(args[2], ushort.Parse(args[3])); return r2.DeviceId.ToString(); })(),
+            "ZK"  => RelojZK.ObtenerId(args[2], int.Parse(args[3])),
+            _    => new Func<string>(() => { using var r2 = new Reloj(args[2], ushort.Parse(args[3])); return r2.DeviceId.ToString(); })(),
         };
         if (id == "") throw new InvalidOperationException("El reloj respondió pero no regresó su ID.");
         Console.WriteLine($"ID={id}");
@@ -76,6 +77,21 @@ if (args.Length >= 4 && args[0] == "detectar")
         Console.WriteLine($"ERROR={ex.Message}");
         return 1;
     }
+}
+
+if (args.Length >= 2 && args[0] == "zk")
+{
+    // Diagnóstico, solo lectura: RelojSync zk <ip> [puerto]  (ID, hora, usuarios y últimas checadas de un ZKTeco)
+    int puerto = args.Length > 2 ? int.Parse(args[2]) : 4370;
+    string id = RelojZK.ObtenerId(args[1], puerto);
+    Console.WriteLine($"ID={id}  hora del reloj={RelojZK.Hora(args[1], puerto):yyyy-MM-dd HH:mm:ss}");
+    var usuarios = RelojZK.Usuarios(args[1], puerto);
+    Console.WriteLine($"Usuarios: {usuarios.Count}");
+    foreach (var u in usuarios.Take(5)) Console.WriteLine($"  {u.Id,-10} '{u.Nombre}'");
+    var checadas = RelojZK.LeerEventos(args[1], puerto, long.Parse(id == "" ? "0" : id));
+    Console.WriteLine($"Checadas (de empleados con número): {checadas.Count}");
+    foreach (var e in checadas.OrderBy(e => e.Fecha).TakeLast(5)) Console.WriteLine($"  {e.FechaLocal:yyyy-MM-dd HH:mm:ss}  usuario={e.Usuario}  estado={e.Evento}");
+    return 0;
 }
 
 if (args.Length >= 2 && args[0] == "bs2usuarios")
