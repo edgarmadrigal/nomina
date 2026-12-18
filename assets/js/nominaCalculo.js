@@ -58,9 +58,9 @@ var NomCalc = {
 
     fnPintar: function () {
         var solo = $('#nkSoloDif').is(':checked'), h = '';
-        var dif = function (v) { return '<td class="text-right ' + (Math.abs(v) > 0.02 ? 'nk-dif' : 'nk-ok') + '">' + (Math.abs(v) > 0.02 ? NomCalc.m(v) : '✓') + '</td>'; };
+        var dif = function (v) { return '<td class="text-right ' + (Math.abs(v) >= 0.005 ? 'nk-dif' : 'nk-ok') + '">' + (Math.abs(v) >= 0.005 ? NomCalc.m(v) : '✓') + '</td>'; };
         $.each(NomCalc.filas, function (i, f) {
-            if (solo && Math.abs(f.isrDif) <= 0.02 && Math.abs(f.imssDif) <= 0.02) return;
+            if (solo && Math.abs(f.isrDif) < 0.005 && Math.abs(f.imssDif) < 0.005) return;
             h += '<tr><td>' + NomCalc.esc(f.numero) + '</td><td class="nk-nombre" title="' + NomCalc.esc(f.nombre) + '">' + NomCalc.esc(f.nombre)
                + (f.salarioMinimo ? ' <span class="badge badge-light" title="Salario mínimo: el patrón paga su cuota del IMSS">SM</span>' : '') + '</td>'
                + '<td class="text-right">' + NomCalc.m(f.sbc) + '</td><td class="text-right">' + NomCalc.m(f.diasCot) + '</td><td class="text-right">' + NomCalc.m(f.gravable)

@@ -62,17 +62,19 @@ class NominaMotor {
     {
         if ($gravable <= 0 || $diasPeriodo <= 0) return 0.0;
         $mes = $this->parametro('PERIODO_MENSUAL');
-        return $this->aplicarTarifa('ISR_MENSUAL', $gravable / $diasPeriodo * $mes) * $diasPeriodo / $mes;
+        return round($this->aplicarTarifa('ISR_MENSUAL', round($gravable / $diasPeriodo * $mes, 2)), 2) * $diasPeriodo / $mes;   // como Microsip: mensual e ISR a centavos
     }
 
     /** Subsidio para el empleo del periodo (0 si el ingreso mensual pasa del tope). */
-    public function subsidioPeriodo($gravable, $diasPeriodo, $diasSubsidio = null)
+    public function subsidioPeriodo($gravable, $diasPeriodo, $diasSubsidio = null, $irregularPrevio = 0)
     {
         if ($diasPeriodo <= 0) return 0.0;
         $mes = $this->parametro('PERIODO_MENSUAL');
         $tope = $this->parametro('SUBSIDIO_TOPE_MENSUAL');
-        if ($tope > 0 && $gravable / $diasPeriodo * $mes > $tope) return 0.0;
-        if ($diasSubsidio === null) $diasSubsidio = $diasPeriodo;
+        // El aguinaldo ya pagado en el mes cuenta para el tope con su parte mensual (irregular / 365 × 30.4)
+        if ($tope > 0 && $gravable / $diasPeriodo * $mes + $irregularPrevio / 365 * $mes > $tope) return 0.0;
+        // El subsidio del mes no pasa de un mes (30.4 días), aunque el mes de nómina tenga 5 semanas
+        if ($diasSubsidio === null) $diasSubsidio = min($diasPeriodo, $mes);
         return $this->parametro('UMA') * $this->parametro('SUBSIDIO_PCT') / 100 * $diasSubsidio;
     }
 
@@ -82,13 +84,8 @@ class NominaMotor {
      */
     public function isrIrregular($gravableOrdinario, $irregular, $diasPeriodo)
     {
-        if ($irregular <= 0) return 0.0;
-        $mes = $this->parametro('PERIODO_MENSUAL');
-        $ordMensual = $diasPeriodo > 0 ? $gravableOrdinario / $diasPeriodo * $mes : 0;
-        $extra = $irregular / 365 * $mes;
-        // Como Microsip: ISR a centavos y tasa a 4 decimales
-        $tasa = round((round($this->aplicarTarifa('ISR_MENSUAL', $ordMensual + $extra), 2) - round($this->aplicarTarifa('ISR_MENSUAL', $ordMensual), 2)) / $extra, 4);
-        return $tasa * $irregular;
+        // Mismo redondeo que Microsip (ver isrIrregularAjuste): validado al centavo contra 12 nóminas
+        return $this->isrIrregularAjuste($gravableOrdinario, $irregular, $diasPeriodo);
     }
 
     /**
@@ -111,21 +108,44 @@ class NominaMotor {
      * El mes de nómina va de la nómina siguiente a la marcada "última del mes" hasta la siguiente marcada.
      * @return array isr, subsidio, isrIrregular, retencion, ajuste (negativo si ya se retuvo de más)
      */
-    public function isrAjustado($gravableAcumulado, $diasAcumulados, $retenidoPrevio, $irregular = 0, $salarioDiario = null)
+    public function isrAjustado($gravableAcumulado, $diasAcumulados, $retenidoPrevio, $irregular = 0, $salarioDiario = null,
+                                $irregularPrevio = 0, $isrIrregularPrevio = 0, $percepcionesMes = null)
     {
         $isr = $this->isrPeriodo($gravableAcumulado, $diasAcumulados);
-        $sub = $this->subsidioPeriodo($gravableAcumulado, $diasAcumulados);
+        $sub = $this->subsidioPeriodo($gravableAcumulado, $diasAcumulados, null, $irregularPrevio);
         $neto = max(round($isr, 2) - round($sub, 2), 0) - $retenidoPrevio;
+        // Aguinaldo (u otra nómina especial) pagado antes en el mes: Microsip vuelve a calcular su ISR (art. 174)
+        // con el ordinario acumulado del mes y descuenta lo que ya se le retuvo en esa nómina
+        $irrPrev = 0.0;
+        if ($irregularPrevio > 0) {
+            $irrPrev = $this->isrIrregularAjuste($gravableAcumulado, $irregularPrevio, $diasAcumulados);
+            $neto += $irrPrev - $isrIrregularPrevio;
+        }
         // Art. 174 RLISR: el sueldo ordinario mensual es el acumulado del mes
-        $irr = round($this->isrIrregular($gravableAcumulado, $irregular, $diasAcumulados), 2);
+        $irr = $this->isrIrregularAjuste($gravableAcumulado, $irregular, $diasAcumulados);
         // Art. 96 LISR: no se retiene a quien gana el salario mínimo y en el mes no percibe más que eso
         $sm = $this->parametro('SALARIO_MINIMO');
-        if ($sm > 0 && ($salarioDiario === null || $salarioDiario <= $sm) && $gravableAcumulado <= round($sm * $diasAcumulados, 2)) {
+        if ($sm > 0 && ($salarioDiario === null || $salarioDiario <= $sm) && ($percepcionesMes === null ? $gravableAcumulado : $percepcionesMes) + $irregularPrevio <= round($sm * $diasAcumulados, 2)) {
             return array('isr' => round($isr, 2), 'subsidio' => round($sub, 2), 'isrIrregular' => $irr,
                          'retencion' => $irr, 'ajuste' => 0.0, 'exentoSalarioMinimo' => 1);
         }
-        return array('isr' => round($isr, 2), 'subsidio' => round($sub, 2), 'isrIrregular' => $irr,
+        return array('isr' => round($isr, 2), 'subsidio' => round($sub, 2), 'isrIrregular' => $irr, 'isrIrregularPrevio' => $irrPrev,
                      'retencion' => round(max($neto, 0) + $irr, 2), 'ajuste' => round(min($neto, 0), 2));
+    }
+
+    /**
+     * ISR del aguinaldo ya pagado, recalculado en el ajuste mensual (art. 174 RLISR) con el redondeo de Microsip:
+     * ordinario mensual y parte mensual del irregular a centavos, ISR de tarifa a centavos, y la diferencia
+     * entre la parte mensual sin redondear por el monto irregular.
+     */
+    public function isrIrregularAjuste($gravableOrdinario, $irregular, $diasPeriodo)
+    {
+        if ($irregular <= 0 || $diasPeriodo <= 0) return 0.0;
+        $mes = $this->parametro('PERIODO_MENSUAL');
+        $ord = round($gravableOrdinario / $diasPeriodo * $mes, 2);
+        $extra = $irregular / 365 * $mes;
+        $dif = round($this->aplicarTarifa('ISR_MENSUAL', $ord + round($extra, 2)), 2) - round($this->aplicarTarifa('ISR_MENSUAL', $ord), 2);
+        return round($dif / $extra * $irregular, 2);
     }
 
     /** Qué base del periodo usa cada ramo (como PAGOS_NOMINA.SBC_* de Microsip). */
@@ -151,7 +171,7 @@ class NominaMotor {
             $o = $b * $c['obrero'] / 100;
             $pt = $clave === 'CESANTIA_VEJEZ' ? $b * $this->porcentajeTarifa('CESANTIA', $uma > 0 ? $sbc / $uma : 0) / 100 : $b * $c['patron'] / 100;
             $det[$clave] = array('obrero' => round($o, 2), 'patron' => round($pt, 2));
-            $to += $o; $tp += $pt;
+            $to += round($o, 2); $tp += round($pt, 2);   // como Microsip: cada ramo a centavos y luego se suma
         }
         if ($primaRiesgo > 0 && isset($bases['rie'])) {
             $r = (float) $bases['rie'] * $primaRiesgo / 100;
@@ -183,7 +203,7 @@ class NominaMotor {
             $pt = $b * $d * $c['patron'] / 100;
             if ($clave === 'CESANTIA_VEJEZ') $pt = $b * $d * $this->porcentajeTarifa('CESANTIA', $sbc / $uma) / 100;
             $det[$clave] = array('obrero' => round($o, 2), 'patron' => round($pt, 2));
-            $to += $o; $tp += $pt;
+            $to += round($o, 2); $tp += round($pt, 2);   // como Microsip: cada ramo a centavos y luego se suma
         }
         return array('obrero' => round($to, 2), 'patron' => round($tp, 2), 'detalle' => $det);
     }
