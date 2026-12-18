@@ -1,0 +1,218 @@
+/* Nómina con el entorno de Microsip (controllers/NominaEntorno.php) */
+$(function () {
+    var actual = null, filas = [], vista = [], orden = { campo: null, asc: true }, sel = -1;
+    var periodo = { desde: '', hasta: '' };
+    var ETIQ = {
+        tiponom: { N: 'Ordinaria', A: 'Aguinaldo', L: 'Liquidación', R: 'Reparto de utilidades' },
+        estemp: { A: 'Activo', B: 'Baja' },
+        tipoinc: { I: 'Alta', B: 'Baja', R: 'Reingreso', S: 'Cambio de salario' },
+        estpres: { A: 'Activo', C: 'Cancelado', L: 'Liquidado', S: 'Suspendido' },
+        estvac: { A: 'Aplicada', P: 'Pendiente' },
+        ramo: { E: 'Enfermedad general', M: 'Maternidad', R: 'Riesgo de trabajo' },
+        naturaleza: { P: 'Percepción', D: 'Deducción' }
+    };
+
+    function esc(t) { return $('<div>').text(t == null ? '' : String(t)).html(); }
+    function hoy() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    function fecha(v) { if (!v) return ''; var p = String(v).substr(0, 10).split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
+    function aviso(t, m, i) { if (window.swal) swal({ title: t, text: m, icon: i || 'info' }); else alert(t + '\n' + m); }
+    function bloquear(m) { if ($.blockUI) $.blockUI({ message: '<h5><i class="fa fa-spinner fa-spin"></i> ' + m + '</h5>', baseZ: 3000 }); }
+    function desbloquear() { if ($.unblockUI) $.unblockUI(); }
+
+    function formato(v, tipo) {
+        if (v == null || v === '') return '';
+        switch (tipo) {
+            case 'dinero': return Number(v).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            case 'num': return isNaN(v) ? v : String(Number(v));
+            case 'fecha': return fecha(v);
+            case 'fechahora': return fecha(v) + ' ' + String(v).substr(11, 5);
+            case 'sino': return (v === 'S' || v === 1 || v === '1' || v === true) ? 'Sí' : 'No';
+            default:
+                if (ETIQ[tipo]) return ETIQ[tipo][v] || v;
+                return v;
+        }
+    }
+    function esNum(t) { return t === 'dinero' || t === 'num'; }
+
+    /* ---------- carpetas ---------- */
+    function abrirGrupo(g) {
+        $('.ms-iconos').removeClass('activo');
+        $('.ms-iconos[data-grupo="' + g + '"]').addClass('activo');
+    }
+    function irA(clave) {
+        var c = MS_CARPETAS[clave]; if (!c) return;
+        actual = clave; orden = { campo: null, asc: true }; sel = -1;
+        abrirGrupo(c.grupo);
+        $('.ms-icono').removeClass('sel'); $('.ms-icono[data-carpeta="' + clave + '"]').addClass('sel');
+        $('#msIcono').attr('class', 'fa ' + c.icono).css('color', c.color);
+        $('#msNombre').text(c.titulo);
+        $('#msEstatus').toggle(!!c.filtroEstatus);
+        $('#msBuscar').val('');
+        try { localStorage.setItem('msCarpeta', clave); } catch (e) {}
+        cargar();
+    }
+    function cargar() {
+        var c = MS_CARPETAS[actual];
+        $('#msPeriodoTxt').text(c.periodo ? 'Del ' + fecha(periodo.desde) + ' al ' + fecha(periodo.hasta) : '');
+        $('#msEstado').text('Leyendo ' + c.titulo.toLowerCase() + '…');
+        $('#msTabla tbody').html('<tr><td colspan="30" class="ms-vacio"><i class="fa fa-spinner fa-spin"></i> Leyendo de Microsip…</td></tr>');
+        $.ajax({ url: 'NominaEntorno/carpeta', type: 'POST', dataType: 'json', timeout: 120000,
+            data: { empresa: $('#msEmpresa').val(), carpeta: actual, desde: periodo.desde, hasta: periodo.hasta, estatus: $('#msEstatus').val() } })
+            .done(function (r) {
+                if (!r.exito) { filas = []; pintar(); $('#msEstado').text(r.mensaje); aviso('No se pudo leer', r.mensaje, 'error'); return; }
+                filas = r.filas; pintar();
+                if (r.mas) $('#msEstado').append(' — se muestran los primeros ' + r.maximo.toLocaleString() + '; acorta el período');
+            })
+            .fail(function (x, s) { $('#msEstado').text('No se pudo leer (' + (x.status || s) + ')'); });
+    }
+    function filtrar() {
+        var q = $.trim($('#msBuscar').val()).toLowerCase(), c = MS_CARPETAS[actual];
+        vista = !q ? filas.slice() : filas.filter(function (f) {
+            for (var k in c.columnas) { var v = formato(f[k], c.columnas[k][1]); if (v && String(v).toLowerCase().indexOf(q) >= 0) return true; }
+            return false;
+        });
+        if (orden.campo) {
+            var t = c.columnas[orden.campo][1], k = orden.campo, s = orden.asc ? 1 : -1;
+            vista.sort(function (a, b) {
+                var x = a[k], y = b[k];
+                if (esNum(t)) { x = Number(x) || 0; y = Number(y) || 0; return (x - y) * s; }
+                return String(x == null ? '' : x).localeCompare(String(y == null ? '' : y), 'es', { numeric: true }) * s;
+            });
+        }
+    }
+    function pintar() {
+        var c = MS_CARPETAS[actual];
+        filtrar();
+        var h = '<tr><th></th>';
+        $.each(c.columnas, function (k, col) {
+            h += '<th data-campo="' + k + '" style="min-width:' + col[2] + 'px">' + esc(col[0])
+                + (orden.campo === k ? ' <i class="fa fa-sort-' + (orden.asc ? 'asc' : 'desc') + '"></i>' : '') + '</th>';
+        });
+        $('#msTabla thead').html(h + '</tr>');
+        if (!vista.length) {
+            $('#msTabla tbody').html('<tr><td colspan="30" class="ms-vacio">No hay elementos en esta vista' + (c.periodo ? ' para el período.' : '.') + '</td></tr>');
+        } else {
+            var b = [];
+            for (var i = 0; i < vista.length; i++) {
+                var f = vista[i], r = '<tr data-i="' + i + '"><td></td>';
+                $.each(c.columnas, function (k, col) { r += '<td' + (esNum(col[1]) ? ' class="n"' : '') + '>' + esc(formato(f[k], col[1])) + '</td>'; });
+                b.push(r + '</tr>');
+            }
+            $('#msTabla tbody').html(b.join(''));
+        }
+        sel = vista.length ? 0 : -1; marcar();
+        var n = vista.length, txt = n.toLocaleString() + ' ' + (n === 1 ? 'elemento' : 'elementos');
+        if (vista.length !== filas.length) txt += ' (de ' + filas.length.toLocaleString() + ')';
+        $('#msEstado').text(txt);
+    }
+    function marcar() {
+        $('#msTabla tbody tr').removeClass('sel').find('td:first').html('');
+        if (sel < 0) return;
+        var tr = $('#msTabla tbody tr[data-i="' + sel + '"]').addClass('sel');
+        tr.find('td:first').html('&#9654;');
+        var c = $('#msTablaC'), top = tr.position() ? tr.position().top : 0;
+        if (top < 30) c.scrollTop(c.scrollTop() + top - 30); else if (top > c.height() - 20) c.scrollTop(c.scrollTop() + top - c.height() + 30);
+    }
+
+    /* ---------- acciones ---------- */
+    function abrir() {
+        if (sel < 0) return;
+        var c = MS_CARPETAS[actual], f = vista[sel], h = '<table class="w-100">';
+        $.each(c.columnas, function (k, col) { h += '<tr><td>' + esc(col[0]) + '</td><td><b>' + esc(formato(f[k], col[1])) + '</b></td></tr>'; });
+        $.each(f, function (k, v) { if (!c.columnas[k] && k !== 'ID' && v !== null && v !== '') h += '<tr><td>' + esc(k) + '</td><td>' + esc(v) + '</td></tr>'; });
+        $('#msElementoTitulo').text(c.titulo);
+        $('#msElemento .modal-body').html(h + '</table>');
+        $('#msElemento').modal('show');
+    }
+    function exportar() {
+        var c = MS_CARPETAS[actual], cols = Object.keys(c.columnas);
+        var lineas = [cols.map(function (k) { return '"' + c.columnas[k][0] + '"'; }).join(',')];
+        vista.forEach(function (f) {
+            lineas.push(cols.map(function (k) {
+                var t = c.columnas[k][1], v = esNum(t) ? (f[k] == null ? '' : f[k]) : formato(f[k], t);
+                return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+            }).join(','));
+        });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob(['\ufeff' + lineas.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+        a.download = c.titulo + ' ' + $('#msEmpresa option:selected').text() + '.csv';
+        document.body.appendChild(a); a.click(); a.remove();
+    }
+    function imprimir() {
+        var c = MS_CARPETAS[actual];
+        var w = window.open('', '_blank');
+        w.document.write('<html><head><title>' + esc(c.titulo) + '</title><style>body{font-family:Tahoma,Arial;font-size:11px}table{border-collapse:collapse;width:100%}'
+            + 'th,td{border:1px solid #bbb;padding:2px 5px}th{background:#e4e9f2}td.n{text-align:right}</style></head><body>'
+            + '<h3>' + esc($('#msEmpresa option:selected').text()) + ' — ' + esc(c.titulo) + '</h3>'
+            + (c.periodo ? '<p>Del ' + fecha(periodo.desde) + ' al ' + fecha(periodo.hasta) + '</p>' : '')
+            + $('#msTabla').prop('outerHTML').replace(/&#9654;|▶/g, '') + '</body></html>');
+        w.document.close(); w.focus(); w.print();
+    }
+    var acciones = {
+        abrir: abrir, exportar: exportar, imprimir: imprimir, refrescar: cargar,
+        buscar: function () { $('#msBuscar').focus().select(); },
+        periodo: function () { $('#msDesde').val(periodo.desde); $('#msHasta').val(periodo.hasta); $('#msPeriodo').modal('show'); },
+        salir: function () { location.href = 'home'; },
+        ayuda: function () {
+            aviso('Nómina', 'Mismo acomodo que Microsip Nómina: barra vertical (Nóminas, Movimientos, Catálogos), carpetas con su vista, '
+                + 'menús de Reportes y Herramientas. Por ahora las carpetas muestran lo que hay en Microsip (solo consulta). '
+                + 'Teclas: flechas para moverse, Enter abre, F3 busca, F5 actualiza.', 'info');
+        }
+    };
+
+    /* ---------- eventos ---------- */
+    $('#msMenu > div > span').on('click', function (e) {
+        var d = $(this).parent(), ab = d.hasClass('abierto');
+        $('#msMenu > div').removeClass('abierto'); if (!ab) d.addClass('abierto'); e.stopPropagation();
+    });
+    $('#msMenu > div > span').on('mouseenter', function () {
+        if ($('#msMenu > div.abierto').length) { $('#msMenu > div').removeClass('abierto'); $(this).parent().addClass('abierto'); }
+    });
+    $(document).on('click', function () { $('#msMenu > div').removeClass('abierto'); });
+    $('#msMenu').on('click', 'a', function () {
+        var a = $(this);
+        if (a.attr('href')) return;
+        if (a.data('ir')) irA(a.data('ir'));
+        else if (a.data('acc')) acciones[a.data('acc')]();
+        else if (a.data('pend')) aviso(a.data('pend'), 'Esta opción de Microsip todavía se está construyendo en el sistema.', 'info');
+        $('#msMenu > div').removeClass('abierto');
+    });
+    $('.ms-barra button[data-acc]').on('click', function () { acciones[$(this).data('acc')](); });
+    $('.ms-grupo').on('click', function () { abrirGrupo($(this).data('grupo')); });
+    $('.ms-icono').on('click', function () { irA($(this).data('carpeta')); });
+    $('#msTabla').on('click', 'tbody tr[data-i]', function () { sel = +$(this).data('i'); marcar(); });
+    $('#msTabla').on('dblclick', 'tbody tr[data-i]', function () { sel = +$(this).data('i'); marcar(); abrir(); });
+    $('#msTabla').on('click', 'th[data-campo]', function () {
+        var k = $(this).data('campo');
+        orden = { campo: k, asc: orden.campo === k ? !orden.asc : true }; pintar();
+    });
+    $('#msBuscar').on('input', function () { pintar(); });
+    $('#msEstatus').on('change', cargar);
+    $('#msEmpresa').on('change', function () { try { localStorage.setItem('msEmpresa', $(this).val()); } catch (e) {} cargar(); });
+    $('#msPeriodoOk').on('click', function () {
+        if (!$('#msDesde').val() || !$('#msHasta').val()) return;
+        periodo = { desde: $('#msDesde').val(), hasta: $('#msHasta').val() };
+        $('#msPeriodo').modal('hide'); cargar();
+    });
+    $(document).on('keydown', function (e) {
+        if ($('.modal.show').length) return;
+        if (e.key === 'F3') { e.preventDefault(); acciones.buscar(); return; }
+        if (e.key === 'F5') { e.preventDefault(); cargar(); return; }
+        if ($(e.target).is('input, select, textarea')) { if (e.key === 'Enter' || e.key === 'ArrowDown') { $(e.target).blur(); } else return; }
+        if (e.key === 'ArrowDown' && sel < vista.length - 1) { sel++; marcar(); e.preventDefault(); }
+        else if (e.key === 'ArrowUp' && sel > 0) { sel--; marcar(); e.preventDefault(); }
+        else if (e.key === 'Enter') { abrir(); e.preventDefault(); }
+    });
+
+    /* ---------- inicio ---------- */
+    var d = new Date(); d.setMonth(d.getMonth() - 2); d.setDate(1);
+    periodo = { desde: d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-01', hasta: hoy() };
+    $('#msFecha').text(new Date().toLocaleDateString('es-MX', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }));
+    try {
+        var emp = localStorage.getItem('msEmpresa');
+        if (emp && $('#msEmpresa option[value="' + emp + '"]').length) $('#msEmpresa').val(emp);
+    } catch (e) {}
+    var ini = 'empleados';
+    try { if (MS_CARPETAS[localStorage.getItem('msCarpeta')]) ini = localStorage.getItem('msCarpeta'); } catch (e) {}
+    irA(ini);
+});

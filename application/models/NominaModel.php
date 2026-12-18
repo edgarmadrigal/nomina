@@ -24,7 +24,7 @@ class NominaModel extends CI_Model {
     }
 
     /** SELECT de Firebird por OPENQUERY al servidor vinculado de la empresa. */
-    private function openquery($empresaId, $firebird)
+    public function openquery($empresaId, $firebird)
     {
         $srv = $this->servidor($empresaId);
         if (!$srv) throw new Exception('La empresa no tiene Microsip.');

@@ -15,7 +15,7 @@ class PermisoModel extends CI_Model {
     // Sección "Nómina" (cálculo de nómina completa): solo la ve y la usa el administrador (idPerfil = 1),
     // no se asigna desde Usuarios. El hook PermisoAcceso bloquea a los demás también por liga y AJAX.
     const SECCION_SOLO_ADMIN = 'Nomina';
-    public static $controladoresSoloAdmin = array('nominacalculo', 'nominacatalogos');
+    public static $controladoresSoloAdmin = array('nominacalculo', 'nominacatalogos', 'nominaentorno');
 
     public static function esAdmin($user){
         return $user && isset($user->idPerfil) && (int) $user->idPerfil === 1;
