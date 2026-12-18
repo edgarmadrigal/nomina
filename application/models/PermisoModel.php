@@ -10,7 +10,16 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 class PermisoModel extends CI_Model {
 
     // Orden en que se pintan las secciones del menú
-    public static $secciones = array('General', 'Catalogos', 'Reportes', 'Importar/Exportar');
+    public static $secciones = array('General', 'Catalogos', 'Reportes', 'Importar/Exportar', 'Nomina');
+
+    // Sección "Nómina" (cálculo de nómina completa): solo la ve y la usa el administrador (idPerfil = 1),
+    // no se asigna desde Usuarios. El hook PermisoAcceso bloquea a los demás también por liga y AJAX.
+    const SECCION_SOLO_ADMIN = 'Nomina';
+    public static $controladoresSoloAdmin = array('nominacalculo', 'nominacatalogos');
+
+    public static function esAdmin($user){
+        return $user && isset($user->idPerfil) && (int) $user->idPerfil === 1;
+    }
 
     const EMPRESA_EVENTUALES = 25;
     const OPCION_EVENTUALES  = 'EmpleadosController_Eventuales';
@@ -38,18 +47,21 @@ class PermisoModel extends CI_Model {
         $sql = "SELECT o.seccion, o.nombre, o.url, o.icono
                 FROM dbo.MenuOpcion o
                 WHERE o.activo = 1
-                  AND (EXISTS (SELECT 1 FROM dbo.UsuarioPermiso p WHERE p.idOpcion = o.id AND p.idUsuario = ?)
-                       OR (o.url = 'usuarios' AND ? = 1))
+                  AND ((o.seccion <> ? AND EXISTS (SELECT 1 FROM dbo.UsuarioPermiso p WHERE p.idOpcion = o.id AND p.idUsuario = ?))
+                       OR (o.url = 'usuarios' AND ? = 1)
+                       OR (o.seccion = ? AND ? = 1))
                 ORDER BY o.orden";
         $perfil = isset($user->idPerfil) ? (int) $user->idPerfil : 0;
-        foreach ($this->db->query($sql, array($user->id, $perfil))->result_array() as $o) {
+        $params = array(self::SECCION_SOLO_ADMIN, $user->id, $perfil, self::SECCION_SOLO_ADMIN, $perfil);
+        foreach ($this->db->query($sql, $params)->result_array() as $o) {
             $porSeccion[$o['seccion']][] = $o;
         }
         return $porSeccion;
     }
 
     public function opciones(){
-        $sql = "SELECT id, seccion, nombre, url FROM dbo.MenuOpcion WHERE activo = 1 ORDER BY orden";
+        // Sin la sección Nómina: no se asigna, es solo del administrador
+        $sql = "SELECT id, seccion, nombre, url FROM dbo.MenuOpcion WHERE activo = 1 AND seccion <> '" . self::SECCION_SOLO_ADMIN . "' ORDER BY orden";
         return $this->db->query($sql)->result_array();
     }
 

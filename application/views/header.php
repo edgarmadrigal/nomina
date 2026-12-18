@@ -504,7 +504,7 @@
                         $CI =& get_instance();
                         $CI->load->model('PermisoModel');
                         $menu = $CI->PermisoModel->menuUsuario($user);
-                        $titulos = array('Catalogos' => 'Catalogos', 'Reportes' => 'Reportes', 'Importar/Exportar' => 'Importar/Exportar');
+                        $titulos = array('Catalogos' => 'Catalogos', 'Reportes' => 'Reportes', 'Importar/Exportar' => 'Importar/Exportar', 'Nomina' => 'Nómina');
                         foreach (PermisoModel::$secciones as $seccion) {
                             if (empty($menu[$seccion])) continue;
                             if ($seccion === 'General') {
