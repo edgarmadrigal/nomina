@@ -901,7 +901,11 @@ internal sealed class Sincronizador(string conexion)
 
     SqlConnection Abrir()
     {
-        var cn = new SqlConnection(conexion);
+        // Se presenta como "RelojSync" para que la bitácora / historial de checadas digan quién hizo el cambio
+        var cb = new SqlConnectionStringBuilder(conexion);
+        if (string.IsNullOrEmpty(cb.ApplicationName) || cb.ApplicationName.StartsWith("Core Microsoft SqlClient", StringComparison.Ordinal))
+            cb.ApplicationName = "RelojSync";
+        var cn = new SqlConnection(cb.ConnectionString);
         cn.Open();
         return cn;
     }
