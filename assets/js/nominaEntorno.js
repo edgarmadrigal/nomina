@@ -160,6 +160,57 @@ $(function () {
         }
     };
 
+    /* ---------- reportes (Datos para la impresión) ---------- */
+    var repOpc = {}, REPORTES = { listado: 'Listado de la nómina', tabular: 'Listado de la nómina tabular' };
+    var TIPO_NOM = ETIQ.tiponom;
+    function llenarValor() {
+        var g = $('input[name="grupo"]:checked').val(), o = repOpc[$('#msEmpresa').val()], lista = null;
+        if (g === 'empleado') lista = o.empleados;
+        else if (g === 'agrupados') lista = o[{ forma: 'formasPago', departamento: 'departamentos', puesto: 'puestos', registro: 'registros' }[$('#msRepAgrupa').val()]];
+        if (!lista) { $('#msRepValor').hide().empty(); return; }
+        $('#msRepValor').html(lista.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.nombre) + '</option>'; }).join('')).show();
+    }
+    function abrirReporte(clave) {
+        var emp = $('#msEmpresa').val();
+        var mostrar = function () {
+            var o = repOpc[emp];
+            if (!o.nominas.length) { aviso(REPORTES[clave], 'La empresa no tiene nóminas calculadas en Microsip.', 'info'); return; }
+            $('#msRepTitulo').text(REPORTES[clave] + ' — Datos para la impresión');
+            $('#msRepForm [name="empresa"]').val(emp);
+            $('#msRepForm [name="reporte"]').val(clave);
+            $('#msRepNomina').html(o.nominas.map(function (n) {
+                return '<option value="' + n.id + '">' + fecha(n.pago) + '  ' + (TIPO_NOM[n.tipo] || n.tipo) + '  ' + esc(n.frecuencia || '')
+                    + (n.del ? '  (del ' + fecha(n.del) + ' al ' + fecha(n.al) + ')' : '') + '  — ' + n.pagos + ' pagos</option>';
+            }).join(''));
+            // Como Microsip: la nómina seleccionada en la carpeta de aperturas
+            if (actual === 'aperturas' && sel >= 0 && vista[sel] && $('#msRepNomina option[value="' + vista[sel].ID + '"]').length) $('#msRepNomina').val(vista[sel].ID);
+            var tab = clave === 'tabular';
+            $('#msRepOpciones input[name="moneda"], #msRepOpciones input[name="obligaciones"], #msRepOpciones input[name="soloTotales"], #msRepOpciones input[name="paginaNueva"], #msRepOpciones input[name="conceptos"]')
+                .closest('label').toggle(!tab);
+            $('#msRepVer').html(tab ? '<i class="fa fa-file-excel-o"></i> Generar Excel' : '<i class="fa fa-eye"></i> Vista previa');
+            llenarValor();
+            $('#msReporte').modal('show');
+        };
+        if (repOpc[emp]) { mostrar(); return; }
+        bloquear('Leyendo nóminas de Microsip…');
+        $.ajax({ url: 'NominaEntorno/reporteOpciones', type: 'POST', dataType: 'json', data: { empresa: emp }, timeout: 120000 })
+            .done(function (r) {
+                desbloquear();
+                if (!r.exito) { aviso('No se pudo leer', r.mensaje, 'error'); return; }
+                repOpc[emp] = r; mostrar();
+            })
+            .fail(function (x, s) { desbloquear(); aviso('No se pudo leer', 'Error ' + (x.status || s), 'error'); });
+    }
+    $('input[name="grupo"], #msRepAgrupa').on('change', llenarValor);
+    $('#msRepAgrupa').on('focus click', function () { $('input[name="grupo"][value="agrupados"]').prop('checked', true); llenarValor(); });
+    $('#msRepForm').on('submit', function () {
+        var radio = $('input[name="grupo"]:checked'), g = radio.val(), txt = '';
+        if (g === 'agrupados') { radio.val($('#msRepAgrupa').val()); txt = $('#msRepAgrupa option:selected').text().replace(/^Un[a]? /, '') + ': '; }
+        if (g !== 'todos') txt += $('#msRepValor option:selected').text();
+        $('#msRepForm [name="grupoTexto"]').val(txt);
+        setTimeout(function () { radio.val(g); }, 0);   // el envío ya tomó el valor
+    });
+
     /* ---------- eventos ---------- */
     $('#msMenu > div > span').on('click', function (e) {
         var d = $(this).parent(), ab = d.hasClass('abierto');
@@ -173,6 +224,7 @@ $(function () {
         var a = $(this);
         if (a.attr('href')) return;
         if (a.data('ir')) irA(a.data('ir'));
+        else if (a.data('rep')) abrirReporte(a.data('rep'));
         else if (a.data('acc')) acciones[a.data('acc')]();
         else if (a.data('pend')) aviso(a.data('pend'), 'Esta opción de Microsip todavía se está construyendo en el sistema.', 'info');
         $('#msMenu > div').removeClass('abierto');

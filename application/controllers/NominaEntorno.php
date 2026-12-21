@@ -46,6 +46,112 @@ class NominaEntorno extends CI_Controller {
         }
     }
 
+    /** Datos del diálogo "Datos para la impresión" de los reportes (nóminas y grupos de empleados). */
+    public function reporteOpciones()
+    {
+        if (function_exists('session_write_close')) session_write_close();
+        $empresa = (int) $this->input->post('empresa');
+        try {
+            $this->load->model('NominaReportesModel');
+            $this->json(array('exito' => true) + $this->NominaReportesModel->opciones($empresa));
+        } catch (Exception $e) {
+            $this->json(array('exito' => false, 'mensaje' => $e->getMessage()));
+        }
+    }
+
+    /**
+     * Vista previa / impresión de un reporte (se abre en otra pestaña) o su archivo de Excel.
+     * POST: empresa, reporte (listado|tabular), nomina, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
+     */
+    public function reporte()
+    {
+        if (function_exists('session_write_close')) session_write_close();
+        $p = $this->input->post();
+        $empresa = (int) $p['empresa'];
+        $reporte = isset($p['reporte']) ? $p['reporte'] : 'listado';
+        $si = function ($k) use ($p) { return !empty($p[$k]) && $p[$k] !== '0'; };
+        $o = array('grupo' => isset($p['grupo']) ? $p['grupo'] : 'todos', 'valor' => isset($p['valor']) ? $p['valor'] : '',
+            'orden' => isset($p['orden']) ? $p['orden'] : 'numero', 'conceptos' => $si('conceptos') || $reporte === 'tabular',
+            'soloTotales' => $si('soloTotales'), 'paginaNueva' => $si('paginaNueva'),
+            'moneda' => $si('moneda') && $reporte !== 'tabular', 'obligaciones' => $si('obligaciones') && $reporte !== 'tabular');
+        $this->load->model('NominaReportesModel');
+        try {
+            $d = $this->NominaReportesModel->listado($empresa, (int) $p['nomina'], $o);
+        } catch (Exception $e) {
+            echo '<p style="font-family:Tahoma;color:#a00">No se pudo generar el reporte: ' . htmlspecialchars($e->getMessage()) . '</p>';
+            return;
+        }
+        $empresaNombre = '';
+        foreach ($this->NominaModel->empresas() as $e) if ((int) $e['id'] === $empresa) $empresaNombre = $e['nombre'];
+        $d['empresa'] = $empresaNombre; $d['opciones'] = $o; $d['grupoTexto'] = isset($p['grupoTexto']) ? $p['grupoTexto'] : '';
+        if ($reporte === 'tabular') { $this->listadoTabular($d); return; }
+        $this->load->view('NominaReporteListadoView', $d);
+    }
+
+    /** Listado de la nómina tabular: Excel con los conceptos de percepción y deducción en columnas. */
+    private function listadoTabular(array $d)
+    {
+        require_once APPPATH . '/third_party/PHPExcel.php';
+        $xls = new PHPExcel();
+        $h = $xls->getActiveSheet();
+        $h->setTitle('Listado de la nómina');
+        $n = $d['nomina'];
+        $h->setCellValue('A1', $d['empresa']);
+        $h->setCellValue('A2', 'Listado de la nómina tabular — pago ' . date('d/m/Y', strtotime($n['pago'])) .
+            ($n['del'] ? ' (del ' . date('d/m/Y', strtotime($n['del'])) . ' al ' . date('d/m/Y', strtotime($n['al'])) . ')' : ''));
+        $h->getStyle('A1:A2')->getFont()->setBold(true);
+
+        $fijas = array('numero' => 'Número', 'nombre' => 'Nombre', 'rfc' => 'RFC', 'imss' => 'Núm. IMSS', 'departamento' => 'Departamento',
+            'puesto' => 'Puesto', 'sd' => 'Salario diario', 'sdi' => 'Salario integrado', 'dias' => 'Días trab.', 'faltas' => 'Faltas');
+        $cols = array();
+        foreach ($fijas as $k => $t) $cols[] = array('t' => $t, 'f' => function ($e) use ($k) { return $e[$k]; }, 'dinero' => in_array($k, array('sd', 'sdi'), true));
+        foreach (array('P' => 'detPercepciones', 'R' => 'detDeducciones') as $nat => $campo) {
+            foreach ($d['conceptos'] as $c) {
+                if ($c['naturaleza'] !== $nat) continue;
+                $clave = $c['clave'];
+                $cols[] = array('t' => $clave . ' ' . $c['concepto'], 'dinero' => true, 'f' => function ($e) use ($campo, $clave) {
+                    $s = 0; foreach ($e[$campo] as $x) if ($x['clave'] === $clave) $s += $x['importe']; return $s ?: null; });
+            }
+            $cols[] = $nat === 'P'
+                ? array('t' => 'Total percepciones', 'dinero' => true, 'f' => function ($e) { return $e['percepciones']; })
+                : array('t' => 'Total deducciones', 'dinero' => true, 'f' => function ($e) { return $e['deducciones']; });
+        }
+        $cols[] = array('t' => 'Neto', 'dinero' => true, 'f' => function ($e) { return $e['neto']; });
+
+        $f = 4;
+        foreach ($cols as $i => $c) $h->setCellValueByColumnAndRow($i, $f, $c['t']);
+        $ult = PHPExcel_Cell::stringFromColumnIndex(count($cols) - 1);
+        $h->getStyle("A$f:$ult$f")->applyFromArray(array('font' => array('bold' => true), 'alignment' => array('wrap' => true, 'vertical' => 'top'),
+            'fill' => array('type' => PHPExcel_Style_Fill::FILL_SOLID, 'color' => array('rgb' => 'DCE6F1'))));
+        foreach ($d['empleados'] as $e) {
+            $f++;
+            foreach ($cols as $i => $c) {
+                $v = $c['f']($e);
+                if ($i === 0) $h->setCellValueExplicitByColumnAndRow($i, $f, (string) $v, PHPExcel_Cell_DataType::TYPE_STRING);
+                else $h->setCellValueByColumnAndRow($i, $f, $v);
+            }
+        }
+        $f++;
+        $h->setCellValue("B$f", 'Totales (' . count($d['empleados']) . ' empleados)');
+        $h->getStyle("A$f:$ult$f")->getFont()->setBold(true);
+        foreach ($cols as $i => $c) if ($i >= count($fijas)) {
+            $l = PHPExcel_Cell::stringFromColumnIndex($i);
+            $h->setCellValue("$l$f", '=SUM(' . $l . '5:' . $l . ($f - 1) . ')');
+        }
+        foreach ($cols as $i => $c) {
+            $l = PHPExcel_Cell::stringFromColumnIndex($i);
+            if ($c['dinero']) $h->getStyle("{$l}5:$l$f")->getNumberFormat()->setFormatCode('#,##0.00');
+            $h->getColumnDimension($l)->setWidth($i === 1 ? 38 : ($i < count($fijas) ? 14 : 13));
+        }
+        $h->getRowDimension(4)->setRowHeight(45);
+        $h->freezePane('C5');
+
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="Listado de la nomina tabular ' . $n['pago'] . '.xlsx"');
+        header('Cache-Control: max-age=0');
+        PHPExcel_IOFactory::createWriter($xls, 'Excel2007')->save('php://output');
+    }
+
     private function fecha($v)
     {
         $v = trim((string) $v);

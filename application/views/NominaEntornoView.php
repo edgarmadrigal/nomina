@@ -2,7 +2,7 @@
 $grupos = array('Nóminas' => array(), 'Movimientos' => array(), 'Catálogos' => array());
 foreach ($carpetas as $k => $c) $grupos[$c['grupo']][$k] = $c;
 $reportes = array(
-    'Reportes de la nómina' => array('Listado de la nómina', 'Desglose de moneda', 'Relación de pagos de nómina', 'Relaciones de la nómina',
+    'Reportes de la nómina' => array('Listado de la nómina', 'Listado de la nómina tabular', 'Desglose de moneda', 'Relación de pagos de nómina', 'Relaciones de la nómina',
         'Determinación de los días de aguinaldo', 'Determinación del reparto de utilidades'),
     '-1' => array('Impuestos de nómina', 'Subsidio para el empleo', 'Auxiliares de los empleados', 'Relaciones de nómina', 'Viáticos', 'PTU del ejercicio',
         'Períodos vacacionales', 'Empleados', 'Ahorro de los empleados', 'Incidencias', 'CFDI cancelados de pagos de nómina', 'CFDI cancelados de viáticos',
@@ -14,6 +14,7 @@ $herramientas = array('Preferencias de la empresa', 'Período de trabajo', '-', 
     'Días inhábiles', '-', 'Cambiar sueldos y salarios integrados', 'Actualizar porcentajes de integración', 'Crear y cambiar conceptos periódicos',
     'Generar la PTU (reparto de utilidades)', 'Liquidar el ahorro', '-', 'Exportar comprobantes fiscales digitales', 'Simular pagos de nómina', 'Eliminar la historia');
 // Lo que ya existe en el sistema
+$repHechos = array('Listado de la nómina' => 'listado', 'Listado de la nómina tabular' => 'tabular');
 $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de la empresa' => 'NominaCatalogos');
 ?>
 <style>
@@ -71,6 +72,15 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
     .ms-estado span { padding: 2px 8px; border-right: 1px solid #c5cfdf; }
     .ms-estado span:first-child { flex: 1; }
     .ms-vacio { padding: 30px; color: #777; text-align: center; }
+    #msReporte .modal-title { color: #fff; font-weight: bold; font-size: 13px; }
+    #msReporte fieldset { display: block !important; }
+    #msReporte fieldset > div { display: block !important; width: 100%; margin-bottom: 2px; }
+    #msReporte fieldset > div.d-flex { display: flex !important; }
+    #msReporte fieldset > div:not(.d-flex) > label { display: flex; width: max-content; }
+    #msReporte label { display: inline-flex; align-items: center; gap: 5px; font-weight: normal; font-size: 12px; cursor: pointer; white-space: nowrap; float: none !important; }
+    #msReporte input[type=radio], #msReporte input[type=checkbox] { position: static !important; left: auto !important; opacity: 1 !important;
+        visibility: visible !important; pointer-events: auto !important; margin: 0; width: 13px; height: 13px; }
+    #msReporte select { font-size: 12px; height: 26px; padding: 0 4px; }
     #msElemento .modal-body table td { padding: 2px 8px; font-size: 13px; }
     #msElemento .modal-body table td:first-child { color: #555; width: 40%; }
 </style>
@@ -102,7 +112,7 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <?php } ?></div></div>
                 <div><span>Reportes</span><div class="ms-sub">
                     <?php foreach ($reportes as $sec => $rs) { if ($sec[0] !== '-') { ?><div class="ms-sec"><?php echo $sec; ?></div><?php } else { ?><hr><?php } ?>
-                        <?php foreach ($rs as $r) { ?><a class="pend" data-pend="<?php echo htmlspecialchars($r); ?>"><i class="fa fa-file-text-o"></i><?php echo $r; ?></a><?php } ?>
+                        <?php foreach ($rs as $r) { if (isset($repHechos[$r])) { ?><a data-rep="<?php echo $repHechos[$r]; ?>"><i class="fa fa-file-text-o"></i><?php echo $r; ?></a><?php } else { ?><a class="pend" data-pend="<?php echo htmlspecialchars($r); ?>"><i class="fa fa-file-text-o"></i><?php echo $r; ?></a><?php } } ?>
                     <?php } ?></div></div>
                 <div><span>Herramientas</span><div class="ms-sub">
                     <?php foreach ($herramientas as $h) { if ($h === '-') { echo '<hr>'; continue; } ?>
@@ -169,6 +179,43 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
         <div class="modal-footer py-2"><small class="text-muted mr-auto">Solo consulta: se edita en Microsip mientras no se reemplace.</small><button class="btn btn-secondary btn-sm" data-dismiss="modal">Cerrar</button></div>
     </div></div>
 </div>
-<script>var MS_CARPETAS = <?php echo json_encode($carpetas, JSON_UNESCAPED_UNICODE); ?>;</script>
+<div class="modal fade" id="msReporte" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document" style="max-width:620px"><div class="modal-content" style="font-family:Tahoma,'Segoe UI',Arial; font-size:12px;">
+        <div class="modal-header py-2" style="background:linear-gradient(#3d7bd9,#1f5bbf); color:#fff;"><h6 class="modal-title" id="msRepTitulo"></h6>
+            <button type="button" class="close text-white" data-dismiss="modal">&times;</button></div>
+        <form id="msRepForm" method="post" action="NominaEntorno/reporte" target="_blank">
+        <div class="modal-body" style="background:#f4f6fa">
+            <input type="hidden" name="empresa"><input type="hidden" name="reporte"><input type="hidden" name="grupoTexto">
+            <fieldset class="border p-2 mb-2"><legend class="w-auto px-1 mb-0" style="font-size:12px">Nómina</legend>
+                <select name="nomina" id="msRepNomina" class="form-control form-control-sm"></select></fieldset>
+            <fieldset class="border p-2 mb-2"><legend class="w-auto px-1 mb-0" style="font-size:12px">Grupo de empleados</legend>
+                <div><label class="mb-0"><input type="radio" name="grupo" value="todos" checked> Todos los empleados</label></div>
+                <div><label class="mb-0"><input type="radio" name="grupo" value="empleado"> Un empleado</label></div>
+                <div class="d-flex align-items-center"><label class="mb-0 mr-2"><input type="radio" name="grupo" value="agrupados"> Los empleados agrupados en:</label>
+                    <select id="msRepAgrupa" class="form-control form-control-sm" style="width:auto">
+                        <option value="forma">Una forma de pago</option><option value="departamento">Un departamento</option>
+                        <option value="puesto">Un puesto</option><option value="registro">Un registro patronal</option></select></div>
+                <select name="valor" id="msRepValor" class="form-control form-control-sm mt-1" style="display:none"></select>
+            </fieldset>
+            <fieldset class="border p-2 mb-2" id="msRepOpciones"><legend class="w-auto px-1 mb-0" style="font-size:12px">Opciones</legend>
+                <div class="d-flex flex-wrap" style="gap:4px 14px; flex-wrap:wrap">
+                    <label class="mb-0"><input type="checkbox" name="conceptos" value="1" checked> Conceptos</label>
+                    <label class="mb-0"><input type="checkbox" name="moneda" value="1"> Desglose de moneda</label>
+                    <label class="mb-0"><input type="checkbox" name="obligaciones" value="1"> Obligaciones patronales</label>
+                    <label class="mb-0"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
+                    <label class="mb-0"><input type="checkbox" name="paginaNueva" value="1"> Página nueva</label>
+                </div>
+                <div class="d-flex align-items-center mt-2"><span class="mr-2">Orden del reporte:</span>
+                    <select name="orden" class="form-control form-control-sm" style="width:auto">
+                        <option value="numero">Por número</option><option value="nombre">Por nombre</option><option value="departamento">Por departamento</option></select></div>
+            </fieldset>
+        </div>
+        <div class="modal-footer py-2">
+            <button type="submit" class="btn btn-primary btn-sm" id="msRepVer"><i class="fa fa-eye"></i> Vista previa</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cerrar</button></div>
+        </form>
+    </div></div>
+</div>
+<script>var MS_CARPETAS =<?php echo json_encode($carpetas, JSON_UNESCAPED_UNICODE); ?>;</script>
 <script src="assets/js/jquery.blockUI.js"></script>
 <script src="assets/js/nominaEntorno.js?v=<?php echo filemtime(FCPATH . 'assets/js/nominaEntorno.js'); ?>"></script>
