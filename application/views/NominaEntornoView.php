@@ -4,7 +4,7 @@ foreach ($carpetas as $k => $c) $grupos[$c['grupo']][$k] = $c;
 $reportes = array(
     'Reportes de la nómina' => array('Listado de la nómina', 'Listado de la nómina tabular', 'Desglose de moneda', 'Relación de pagos de nómina', 'Relaciones de la nómina',
         'Determinación de los días de aguinaldo', 'Determinación del reparto de utilidades'),
-    '-1' => array('Impuestos de nómina', 'Subsidio para el empleo', 'Auxiliares de los empleados', 'Relaciones de nómina', 'Viáticos', 'PTU del ejercicio',
+    '-otros' => array('Impuestos de nómina', 'Subsidio para el empleo', 'Auxiliares de los empleados', 'Relaciones de nómina', 'Viáticos', 'PTU del ejercicio',
         'Períodos vacacionales', 'Empleados', 'Ahorro de los empleados', 'Incidencias', 'CFDI cancelados de pagos de nómina', 'CFDI cancelados de viáticos',
         'Relaciones de conceptos periódicos', 'Simulación de cambio de sueldos', 'Contratos LFT vencidos', 'Contratos LFT de los empleados',
         'Impuesto anual de los empleados', 'Declaración anual de riesgos de trabajo'),
@@ -15,7 +15,8 @@ $herramientas = array('Preferencias de la empresa', 'Período de trabajo', '-', 
     'Generar la PTU (reparto de utilidades)', 'Liquidar el ahorro', '-', 'Exportar comprobantes fiscales digitales', 'Simular pagos de nómina', 'Eliminar la historia');
 // Lo que ya existe en el sistema
 $repHechos = array('Listado de la nómina' => 'listado', 'Listado de la nómina tabular' => 'tabular', 'Desglose de moneda' => 'moneda',
-    'Relación de pagos de nómina' => 'pagos', 'Relaciones de la nómina' => 'relaciones');
+    'Relación de pagos de nómina' => 'pagos', 'Relaciones de la nómina' => 'relaciones',
+    'Determinación de los días de aguinaldo' => 'aguinaldo');
 $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de la empresa' => 'NominaCatalogos');
 ?>
 <style>
@@ -30,12 +31,17 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
     .ms-sub { display: none; position: absolute; left: 0; top: 100%; background: #fbfbfb; border: 1px solid #8a8a8a; box-shadow: 2px 2px 4px rgba(0,0,0,.3);
         z-index: 1000; min-width: 260px; padding: 2px 0; max-height: 70vh; overflow-y: auto; }
     .ms-menu > div.abierto .ms-sub { display: block; }
-    .ms-sub a { display: block; padding: 3px 24px 3px 26px; color: #000; text-decoration: none; white-space: nowrap; cursor: default; }
-    .ms-sub a:hover { background: #c1d2ee; }
-    .ms-sub a.pend { color: #8a8a8a; }
-    .ms-sub a i { width: 18px; margin-left: -20px; color: #2f5da8; }
-    .ms-sub hr { margin: 3px 2px; border-top: 1px solid #d5d5d5; }
-    .ms-sub .ms-sec { padding: 3px 10px; font-weight: bold; color: #1f4f9a; background: #eef1f6; }
+    /* El tema oscuro del sistema pinta enlaces y fondos: el menú lleva sus colores con !important */
+    .ms-menu .ms-sub { background: #fbfbfb !important; text-align: left !important; }
+    .ms-menu .ms-sub a { display: block; padding: 3px 24px 3px 26px; color: #000 !important; background: transparent !important; text-decoration: none !important;
+        white-space: nowrap; cursor: default; text-align: left !important; font-weight: normal; }
+    .ms-menu .ms-sub a:hover, .ms-menu .ms-sub a:focus { background: #c1d2ee !important; color: #000 !important; }
+    .ms-menu .ms-sub a.pend { color: #8a8a8a !important; }
+    .ms-menu .ms-sub a.pend:hover { background: #e8e8e8 !important; color: #6a6a6a !important; }
+    .ms-menu .ms-sub a i { width: 18px; margin-left: -20px; color: #2f5da8 !important; }
+    .ms-menu .ms-sub a.pend i { color: #a0a0a0 !important; }
+    .ms-menu .ms-sub hr { margin: 3px 2px; border: 0; border-top: 1px solid #d5d5d5 !important; }
+    .ms-menu .ms-sub .ms-sec { padding: 3px 10px; font-weight: bold; color: #1f4f9a !important; background: #eef1f6 !important; text-align: left !important; }
     .ms-barra { background: linear-gradient(#fdfdfd, #e3e8f1); border-bottom: 1px solid #b9c4d6; padding: 2px 4px; display: flex; align-items: center; gap: 1px; }
     .ms-barra button { background: transparent; border: 1px solid transparent; padding: 2px 6px; font-size: 12px; color: #000; display: flex; align-items: center; gap: 4px; }
     .ms-barra button:hover:not(:disabled) { background: #dbe6f7; border-color: #7da2ce; }
@@ -113,7 +119,7 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                         <?php foreach ($cs as $k => $c) { ?><a data-ir="<?php echo $k; ?>"><i class="fa <?php echo $c['icono']; ?>"></i><?php echo $c['titulo']; ?></a><?php } ?>
                     <?php } ?></div></div>
                 <div><span>Reportes</span><div class="ms-sub">
-                    <?php foreach ($reportes as $sec => $rs) { if ($sec[0] !== '-') { ?><div class="ms-sec"><?php echo $sec; ?></div><?php } else { ?><hr><?php } ?>
+                    <?php foreach ($reportes as $sec => $rs) { if (substr((string) $sec, 0, 1) !== '-') { ?><div class="ms-sec"><?php echo $sec; ?></div><?php } else { ?><hr><?php } ?>
                         <?php foreach ($rs as $r) { if (isset($repHechos[$r])) { ?><a data-rep="<?php echo $repHechos[$r]; ?>"><i class="fa fa-file-text-o"></i><?php echo $r; ?></a><?php } else { ?><a class="pend" data-pend="<?php echo htmlspecialchars($r); ?>"><i class="fa fa-file-text-o"></i><?php echo $r; ?></a><?php } } ?>
                     <?php } ?></div></div>
                 <div><span>Herramientas</span><div class="ms-sub">
@@ -206,10 +212,10 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="conceptos" value="1" checked> Conceptos</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="moneda" value="1"> Desglose de moneda</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="obligaciones" value="1"> Obligaciones patronales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
                 </div>
-                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones"><span class="mr-2">Orden del reporte:</span>
+                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo"><span class="mr-2">Orden del reporte:</span>
                     <select name="orden" id="msRepOrden" class="form-control form-control-sm" style="width:auto">
                         <option value="numero">Por número</option><option value="nombre">Por nombre</option><option value="departamento">Por departamento</option>
                         <option value="cuenta">Por cuenta bancaria (cheques y transferencias)</option></select></div>

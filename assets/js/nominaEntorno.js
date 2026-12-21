@@ -162,7 +162,8 @@ $(function () {
 
     /* ---------- reportes (Datos para la impresión) ---------- */
     var repOpc = {}, REPORTES = { listado: 'Listado de la nómina', tabular: 'Listado de la nómina tabular', moneda: 'Desglose de moneda',
-        pagos: 'Relación de pagos de nómina', relaciones: 'Relaciones de la nómina' };
+        pagos: 'Relación de pagos de nómina', relaciones: 'Relaciones de la nómina', aguinaldo: 'Determinación de los días de aguinaldo' };
+    var TIPO_REPORTE = { aguinaldo: 'A' };   // reportes que solo aplican a un tipo de nómina (como Microsip)
     var TIPO_NOM = ETIQ.tiponom;
     function llenarValor() {
         var g = $('input[name="grupo"]:checked').val(), o = repOpc[$('#msEmpresa').val()], lista = null;
@@ -175,11 +176,12 @@ $(function () {
         var emp = $('#msEmpresa').val();
         var mostrar = function () {
             var o = repOpc[emp];
-            if (!o.nominas.length) { aviso(REPORTES[clave], 'La empresa no tiene nóminas calculadas en Microsip.', 'info'); return; }
+            var noms = TIPO_REPORTE[clave] ? o.nominas.filter(function (n) { return n.tipo === TIPO_REPORTE[clave]; }) : o.nominas;
+            if (!noms.length) { aviso(REPORTES[clave], TIPO_REPORTE[clave] ? 'La empresa no tiene nóminas de ' + (TIPO_NOM[TIPO_REPORTE[clave]] || TIPO_REPORTE[clave]).toLowerCase() + ' calculadas en Microsip.' : 'La empresa no tiene nóminas calculadas en Microsip.', 'info'); return; }
             $('#msRepTitulo').text(REPORTES[clave] + ' — Datos para la impresión');
             $('#msRepForm [name="empresa"]').val(emp);
             $('#msRepForm [name="reporte"]').val(clave);
-            $('#msRepNomina').html(o.nominas.map(function (n) {
+            $('#msRepNomina').html(noms.map(function (n) {
                 return '<option value="' + n.id + '">' + fecha(n.pago) + '  ' + (TIPO_NOM[n.tipo] || n.tipo) + '  ' + esc(n.frecuencia || '')
                     + (n.del ? '  (del ' + fecha(n.del) + ' al ' + fecha(n.al) + ')' : '') + '  — ' + n.pagos + ' pagos</option>';
             }).join(''));

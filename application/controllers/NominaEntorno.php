@@ -68,7 +68,7 @@ class NominaEntorno extends CI_Controller {
         if (function_exists('session_write_close')) session_write_close();
         $p = $this->input->post();
         $empresa = (int) $p['empresa'];
-        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones'), true) ? $p['reporte'] : 'listado';
+        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo'), true) ? $p['reporte'] : 'listado';
         $si = function ($k) use ($p) { return !empty($p[$k]) && $p[$k] !== '0'; };
         $soloListado = $reporte === 'listado';
         $o = array('grupo' => isset($p['grupo']) ? $p['grupo'] : 'todos', 'valor' => isset($p['valor']) ? $p['valor'] : '',
@@ -81,7 +81,9 @@ class NominaEntorno extends CI_Controller {
         if ($o['orden'] === 'cuenta' && $reporte !== 'pagos') $o['orden'] = 'numero';
         $this->load->model('NominaReportesModel');
         try {
-            $d = $this->NominaReportesModel->listado($empresa, (int) $p['nomina'], $o);
+            $d = $reporte === 'aguinaldo'
+                ? $this->NominaReportesModel->determinacionAguinaldo($empresa, (int) $p['nomina'], $o)
+                : $this->NominaReportesModel->listado($empresa, (int) $p['nomina'], $o);
         } catch (Exception $e) {
             echo '<p style="font-family:Tahoma;color:#a00">No se pudo generar el reporte: ' . htmlspecialchars($e->getMessage()) . '</p>';
             return;

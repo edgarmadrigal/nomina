@@ -29,13 +29,17 @@ class NominaReportesModel extends CI_Model {
     /** Datos para el diálogo "Datos para la impresión": nóminas, grupos de empleados. */
     public function opciones($empresa)
     {
-        $nom = $this->oq($empresa, "SELECT FIRST 80 n.NOMINA_ID AS ID, n.FECHA_PAGO AS FP, n.FECHA_INICIAL AS FI, n.FECHA_FINAL AS FF, n.TIPO_NOM AS TN, " .
+        $sel = "n.NOMINA_ID AS ID, n.FECHA_PAGO AS FP, n.FECHA_INICIAL AS FI, n.FECHA_FINAL AS FF, n.TIPO_NOM AS TN, " .
             "f.NOMBRE AS FREC, (SELECT COUNT(*) FROM PAGOS_NOMINA p WHERE p.NOMINA_ID = n.NOMINA_ID) AS PAGOS " .
-            "FROM NOMINAS n LEFT JOIN FRECUENCIAS_PAGO f ON f.FREPAG_ID = n.FREPAG_ID ORDER BY n.FECHA_PAGO DESC, n.NOMINA_ID DESC");
-        $nominas = array();
-        foreach ($nom as $n) if ((int) $n['PAGOS'] > 0)
+            "FROM NOMINAS n LEFT JOIN FRECUENCIAS_PAGO f ON f.FREPAG_ID = n.FREPAG_ID ";
+        $nom = $this->oq($empresa, "SELECT FIRST 80 $sel ORDER BY n.FECHA_PAGO DESC, n.NOMINA_ID DESC");
+        // Aguinaldo y reparto de utilidades son de una vez al año: las últimas aunque no estén entre las 80 más recientes
+        $nom = array_merge($nom, $this->oq($empresa, "SELECT FIRST 12 $sel WHERE n.TIPO_NOM IN ('A', 'R') ORDER BY n.FECHA_PAGO DESC, n.NOMINA_ID DESC"));
+        $nominas = array(); $vistas = array();
+        foreach ($nom as $n) if ((int) $n['PAGOS'] > 0 && !isset($vistas[(int) $n['ID']]) && ($vistas[(int) $n['ID']] = true))
             $nominas[] = array('id' => (int) $n['ID'], 'pago' => self::f($n['FP']), 'del' => self::f($n['FI']), 'al' => self::f($n['FF']),
                 'tipo' => $n['TN'], 'frecuencia' => self::t($n['FREC']), 'pagos' => (int) $n['PAGOS']);
+        usort($nominas, function ($a, $b) { return strcmp($b['pago'], $a['pago']) ?: $b['id'] - $a['id']; });
         $lista = function ($sql) use ($empresa) {
             $r = array();
             foreach ($this->oq($empresa, $sql) as $x) $r[] = array('id' => (int) $x['ID'], 'nombre' => self::t($x['NOMBRE']));
@@ -52,6 +56,50 @@ class NominaReportesModel extends CI_Model {
                 return array('id' => $c['NAT'] . '|' . trim($c['CLAVE']), 'nombre' => trim($c['CLAVE']) . ' ' . self::t($c['NOMBRE']) . ($c['NAT'] === 'P' ? ' (percepción)' : ' (deducción)'));
             }, $this->oq($empresa, "SELECT c.NATURALEZA AS NAT, c.CLAVE AS CLAVE, c.NOMBRE AS NOMBRE FROM CONCEPTOS_NO c ORDER BY c.NATURALEZA, c.CLAVE")),
         );
+    }
+
+    /**
+     * Determinación de los días de aguinaldo de una nómina de aguinaldo (Microsip): por empleado, el período que
+     * se computa (1-ene o el ingreso al 31-dic del año del pago), su antigüedad, los días de aguinaldo por año de la
+     * tabla de antigüedades (TABLAS_NO_DET.CUOTA2), los días que pagó Microsip (unidades del concepto de aguinaldo,
+     * TIPO_SAT 2) y los días no computables que eso implica: pagados = anual × (período − no computables) / 365.
+     */
+    public function determinacionAguinaldo($empresa, $nominaId, array $o)
+    {
+        $d = $this->listado($empresa, $nominaId, $o + array('conceptos' => true));
+        $anio = (int) substr($d['nomina']['pago'], 0, 4);
+        $finAnio = new DateTime($anio . '-12-31');
+        // Tablas de antigüedades de los empleados de la nómina
+        $tablas = array();
+        $ids = array_values(array_unique(array_filter(array_map(function ($e) { return $e['tablaAntig']; }, $d['empleados']))));
+        if ($ids) foreach ($this->oq($empresa, "SELECT d.TABLA_NO_ID AS T, d.LIMITE_INFERIOR AS LI, d.CUOTA2 AS C2 FROM TABLAS_NO_DET d " .
+                     "WHERE d.TABLA_NO_ID IN (" . implode(',', array_map('intval', $ids)) . ") ORDER BY d.TABLA_NO_ID, d.LIMITE_INFERIOR") as $r)
+            $tablas[(int) $r['T']][] = array('desde' => (float) $r['LI'], 'dias' => (float) $r['C2']);
+        $tot = array('empleados' => 0, 'dias' => 0, 'importe' => 0, 'gravable' => 0, 'exento' => 0, 'isr' => 0, 'neto' => 0);
+        foreach ($d['empleados'] as &$e) {
+            $ag = array('dias' => 0, 'importe' => 0, 'gravable' => 0, 'exento' => 0, 'conceptos' => array());
+            foreach ($e['detPercepciones'] as $x) if ($x['tipoSat'] === 2) {   // gratificación anual (aguinaldo)
+                $ag['dias'] += $x['unidades']; $ag['importe'] += $x['importe']; $ag['gravable'] += $x['gravable']; $ag['exento'] += $x['exento'];
+                $ag['conceptos'][] = $x['clave'];
+            }
+            $isr = 0; foreach ($e['detDeducciones'] as $x) if ($x['tipoSat'] === 2) $isr += $x['importe'];   // ISR (tipo SAT 002)
+            $ing = $e['ingreso'] ? new DateTime($e['ingreso']) : null;
+            $ini = ($ing && $ing > new DateTime($anio . '-01-01')) ? $ing : new DateTime($anio . '-01-01');
+            $periodo = $ini <= $finAnio ? (int) $ini->diff($finAnio)->days + 1 : 0;
+            $antig = $ing ? $ing->diff($finAnio)->y : 0;
+            $anual = null;
+            if (isset($tablas[$e['tablaAntig']])) foreach ($tablas[$e['tablaAntig']] as $r) if ($r['desde'] <= max($antig, 1)) $anual = $r['dias'];
+            $noComp = ($anual && $ag['dias'] > 0) ? round($periodo - $ag['dias'] * 365 / $anual, 2) : null;
+            // Microsip guarda los días a pagar con 2 decimales (±0.005 × 365 / 15 ≈ ±0.12 días): 3.89 son 4 días de falta
+            if ($noComp !== null && abs($noComp - round($noComp)) <= 0.15) $noComp = (float) round($noComp);
+            $e['aguinaldo'] = $ag + array('isr' => round($isr, 2), 'inicio' => $ini->format('Y-m-d'), 'periodo' => $periodo, 'antiguedad' => $antig,
+                'diasAnuales' => $anual, 'noComputables' => $noComp !== null && abs($noComp) < 0.01 ? 0 : $noComp);
+            $tot['empleados']++; $tot['dias'] += $ag['dias']; $tot['importe'] += $ag['importe']; $tot['gravable'] += $ag['gravable'];
+            $tot['exento'] += $ag['exento']; $tot['isr'] += $isr; $tot['neto'] += $e['neto'];
+        }
+        unset($e);
+        $d['aguinaldo'] = array('anio' => $anio, 'totales' => $tot);
+        return $d;
     }
 
     /**
@@ -86,14 +134,14 @@ class NominaReportesModel extends CI_Model {
             "p.FORMA_PAGO AS FPAGO, p.TOTAL_PERCEP AS TP, p.TOTAL_RETEN AS TR, p.TOTAL_PERCEP_ESPECIE AS TPE, p.TOTAL_PERCEP_GRAV AS TG, p.TOTAL_PERCEP_EXEN AS TE, " .
             "p.BASE_IMPTO_ESTATAL AS BIE, p.SBC_EXCED AS B_EXC, p.SBC_SMDF AS B_SMDF, p.SBC_RIESGO AS B_RIE, p.SBC_INFON AS B_INF, p.SBC_DIN AS B_DIN, " .
             "p.SBC_RETIRO AS B_RET, p.SBC_IV_CV AS B_IVCV, p.CFDI_CERTIFICADO AS TIMBRADO, " .
-            "COALESCE(p.NUM_CTABAN_PAGO_ELECT, e.NUM_CTABAN_PAGO_ELECT) AS CTA, e.TIPO_CTABAN_PAGO_ELECT AS TCTA, g.NOMBRE AS GRUPOPE, p.NUM_CHEQUE AS CHEQUE " .
+            "e.FECHA_INGRESO AS FING, e.TABLA_ANTIG_ID AS TANT, COALESCE(p.NUM_CTABAN_PAGO_ELECT, e.NUM_CTABAN_PAGO_ELECT) AS CTA, e.TIPO_CTABAN_PAGO_ELECT AS TCTA, g.NOMBRE AS GRUPOPE, p.NUM_CHEQUE AS CHEQUE " .
             "FROM PAGOS_NOMINA p JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID LEFT JOIN DEPTOS_NO d ON d.DEPTO_NO_ID = p.DEPTO_NO_ID " .
             "LEFT JOIN GRUPOS_PAGOS_ELECT g ON g.GRUPO_PAGO_ELECT_ID = e.GRUPO_PAGO_ELECT_ID " .
             "LEFT JOIN PUESTOS_NO pu ON pu.PUESTO_NO_ID = p.PUESTO_NO_ID LEFT JOIN REG_PATRONALES r ON r.REG_PATRONAL_ID = e.REG_PATRONAL_ID " .
             "WHERE p.NOMINA_ID = $nominaId$w");
 
         $det = $this->oq($empresa,
-            "SELECT d.PAGO_NOMINA_ID AS PID, TRIM(c.CLAVE) AS CLAVE, c.NOMBRE AS CONCEPTO, c.NATURALEZA AS NAT, c.TIPO AS TIPO, " .
+            "SELECT d.PAGO_NOMINA_ID AS PID, TRIM(c.CLAVE) AS CLAVE, c.NOMBRE AS CONCEPTO, c.NATURALEZA AS NAT, c.TIPO AS TIPO, c.TIPO_SAT AS TSAT, " .
             "d.UNIDADES AS UNI, d.IMPORTE AS IMP, d.IMPORTE_GRAVABLE AS GRAV, d.IMPORTE_EXENTO AS EXE " .
             "FROM PAGOS_NOMINA_DET d JOIN PAGOS_NOMINA p ON p.PAGO_NOMINA_ID = d.PAGO_NOMINA_ID JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID " .
             "JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = d.CONCEPTO_NO_ID WHERE p.NOMINA_ID = $nominaId$w AND d.IMPORTE <> 0");
@@ -125,7 +173,7 @@ class NominaReportesModel extends CI_Model {
             $perc = array(); $ded = array();
             foreach (isset($porPago[$id]) ? $porPago[$id] : array() as $d) {
                 $fila = array('clave' => $d['CLAVE'], 'concepto' => self::t($d['CONCEPTO']), 'unidades' => (float) $d['UNI'], 'importe' => round((float) $d['IMP'], 2),
-                    'gravable' => round((float) $d['GRAV'], 2), 'exento' => round((float) $d['EXE'], 2));
+                    'gravable' => round((float) $d['GRAV'], 2), 'exento' => round((float) $d['EXE'], 2), 'tipoSat' => (int) $d['TSAT']);
                 if ($d['NAT'] === 'P') $perc[] = $fila; else $ded[] = $fila;
                 $k = $d['NAT'] . '|' . $d['CLAVE'];
                 if (!isset($conceptos[$k])) $conceptos[$k] = array('naturaleza' => $d['NAT'], 'clave' => $d['CLAVE'], 'concepto' => $fila['concepto'],
@@ -144,7 +192,7 @@ class NominaReportesModel extends CI_Model {
                 'sd' => (float) $p['SD'], 'sdi' => (float) $p['SDI'], 'dias' => (float) $p['DIAS'], 'diasCot' => (float) $p['DCOT'], 'faltas' => (float) $p['FALTAS'],
                 'horasExtra' => (float) $p['HEXT'], 'diasIncap' => (float) $p['DINC'], 'diasVac' => (float) $p['DVAC'], 'formaPago' => $p['FPAGO'],
                 'timbrado' => $p['TIMBRADO'] === 'S', 'cuenta' => self::t($p['CTA']), 'tipoCuenta' => self::t($p['TCTA']),
-                'banco' => self::t($p['GRUPOPE']), 'cheque' => self::t($p['CHEQUE']), 'percepciones' => $tp, 'deducciones' => $tr, 'neto' => $neto,
+                'banco' => self::t($p['GRUPOPE']), 'ingreso' => self::f($p['FING']), 'tablaAntig' => (int) $p['TANT'], 'cheque' => self::t($p['CHEQUE']), 'percepciones' => $tp, 'deducciones' => $tr, 'neto' => $neto,
                 'detPercepciones' => $perc, 'detDeducciones' => $ded);
 
             if (!empty($o['moneda']) && $p['FPAGO'] === 'E') {
