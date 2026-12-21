@@ -4,13 +4,13 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 /**
  * Reportes > Checadas IBF: el mismo reporte que "Checadas Directo de Checadores y Biostar"
  * (vista ChecadasBiostar + checadaBiostar.js + endpoints de checadasBiostar), limitado a las empresas
- * IBF (relojes Anviz propios) e IBF LAVANDERIA (la IBF original, checa en los relojes de Torreón).
+ * IBF y WEARTEX (relojes Anviz propios en el sitio de IBF) e IBF LAVANDERIA (la IBF original, checa en los relojes de Torreón).
  * Son empresas restringidas: solo entra quien tiene el permiso de IBF (el hook EmpresaRestringida
  * además rechaza cualquier consulta de ellas sin ese permiso).
  */
 class ChecadasIBF extends CI_Controller {
 
-    const EMPRESAS = array('IBF', 'IBF LAVANDERIA');
+    const EMPRESAS = array('IBF', 'IBF LAVANDERIA', 'WEARTEX');
 
     public function index(){
         $u = $this->session->userdata['login']['user'];

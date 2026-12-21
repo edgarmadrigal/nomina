@@ -24,3 +24,20 @@ BEGIN
     EXEC sp_serveroption 'WEARTEX', 'rpc out', 'true';
 END
 GO
+-- Bases vigentes (las de arriba son las viejas: última alta 2017 / 2012). DSN creados con espacios:
+--   "IBF NOMINA 2018"     -> 100.71.124.102:C:\Microsip datos\IBF NOMINA 2018.fdb
+--   "WEARTEX NOMINA 2018" -> 100.71.124.102:C:\Microsip datos\WEARTEX NOMINA 2018.fdb
+IF NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = 'IBF_NOMINA_2018')
+BEGIN
+    EXEC sp_addlinkedserver @server = 'IBF_NOMINA_2018', @srvproduct = '', @provider = 'MSDASQL', @datasrc = 'IBF NOMINA 2018';
+    EXEC sp_addlinkedsrvlogin @rmtsrvname = 'IBF_NOMINA_2018', @useself = 'False', @locallogin = NULL, @rmtuser = NULL, @rmtpassword = NULL;
+    EXEC sp_serveroption 'IBF_NOMINA_2018', 'rpc out', 'true';
+END
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = 'WEARTEX_NOMINA_2018')
+BEGIN
+    EXEC sp_addlinkedserver @server = 'WEARTEX_NOMINA_2018', @srvproduct = '', @provider = 'MSDASQL', @datasrc = 'WEARTEX NOMINA 2018';
+    EXEC sp_addlinkedsrvlogin @rmtsrvname = 'WEARTEX_NOMINA_2018', @useself = 'False', @locallogin = NULL, @rmtuser = NULL, @rmtpassword = NULL;
+    EXEC sp_serveroption 'WEARTEX_NOMINA_2018', 'rpc out', 'true';
+END
+GO

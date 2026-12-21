@@ -2,7 +2,8 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 
 /**
- * Catálogos > Empleados IBF. IBF no está en Microsip: sus empleados se capturan aquí
+ * Catálogos > Empleados IBF (IBF, IBF LAVANDERIA y WEARTEX). IBF y WEARTEX también se sincronizan de su Microsip
+ * (dbo.ActualizaEmpleadosIBFWeartex, ver weartex_empresa.sql); los que no están ahí se capturan aquí
  * (dbo.empleados con empresa_id de la empresa 'IBF'). La bitácora guarda cada cambio (trigger).
  *
  * También es la base de otros catálogos de empresas sin Microsip (EmpleadosGasolineras):
@@ -11,7 +12,7 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  */
 class EmpleadosIBF extends CI_Controller {
 
-    const EMPRESAS = array('IBF' => 'IBF', 'IBF LAVANDERIA' => 'IBF LAVANDERIA');
+    const EMPRESAS = array('IBF' => 'IBF', 'IBF LAVANDERIA' => 'IBF LAVANDERIA', 'WEARTEX' => 'WEARTEX');
     /** Empresas con relojes propios: no se les pasan checadas de otras plantas al dar de alta. */
     const SIN_TRAER = array('IBF');
     /** Nombre del catálogo para mostrar. */
