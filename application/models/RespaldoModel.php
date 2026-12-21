@@ -155,6 +155,12 @@ class RespaldoModel extends CI_Model {
         $origen = substr('Manual (' . $usuario . ')', 0, 60);
         if ($tipo === 'CODIGO') return $this->respaldoCodigo($origen);
         if ($tipo === 'ROSTROS') return $this->lanzarRostros($origen);
+        if ($tipo === 'EQUIPO') {   // lo arma EDGAR (tiene la VM, la VPN y Tailscale): se le pide y lo hace en minutos
+            if ($this->db->query("SELECT 1 AS x FROM dbo.RespaldoLog WHERE tipo = 'EQUIPO' AND estado IN ('SOLICITADO', 'EN PROCESO') AND inicio >= DATEADD(HOUR, -2, GETDATE())")->row())
+                return array('exito' => false, 'mensaje' => 'Ya hay un respaldo de equipos y conexiones pedido o en proceso.');
+            $this->db->query("INSERT INTO dbo.RespaldoLog (tipo, estado, origen) VALUES ('EQUIPO', 'SOLICITADO', ?)", array($origen));
+            return array('exito' => true, 'mensaje' => 'Se pidió el respaldo; la computadora EDGAR lo hace en los próximos 15 minutos y aparece en el historial.');
+        }
         if ($tipo === 'CHECADAS') {
             $this->db->query("INSERT INTO dbo.RespaldoLog (tipo, estado, origen) VALUES ('CHECADAS', 'SOLICITADO', ?)", array($origen));
             $this->db->query("UPDATE dbo.RespaldoConfig SET solicitado = 1 WHERE tipo = 'CHECADAS'");
@@ -260,6 +266,355 @@ class RespaldoModel extends CI_Model {
         return $r && (int) $r->toca === 1;
     }
 
+    // ---------------- Equipos y conexiones (application/sql/respaldo_equipo.sql) ----------------
+
+    const VM_NOMBRE  = 'WINDOWS 10';
+    const VBOXMANAGE = 'C:\\Program Files\\Oracle\\VirtualBox\\VBoxManage.exe';
+
+    /** Tareas de Windows del sistema o de programas comerciales: esas no se respaldan. */
+    private $tareasAjenas = '/^\\\\(Microsoft|OneDrive|Adobe|Corel|Opera|Google|Zoom|MEGA|IObit|Git for Windows|EqualizerAPO|PlatformExperiences|User_Feed|SoftLanding|CreateExplorerShell|NvTm|NVIDIA|Intel|Dropbox|CCleaner|Avast|AVG)/i';
+
+    /** Extensiones de archivos de configuración/scripts que se toman de C:\herramientas. */
+    private $extEquipo = array('ps1', 'psm1', 'bat', 'cmd', 'vbs', 'py', 'json', 'txt', 'cs', 'csproj', 'sln', 'ini', 'config', 'xml', 'ovpn', 'conf', 'md', 'reg', 'sql', 'php', 'flag');
+
+    /** Tablas de configuración que van en JSON (las que no existan se saltan). */
+    private $tablasEquipo = array('RelojDispositivo', 'ConfigSistema', 'RespaldoConfig', 'RespaldoDestino', 'empresas', 'MicrosipEmpresa', 'MenuOpcion');
+
+    /**
+     * Arma el ZIP mensual con la preparación de EDGAR, de la máquina virtual y la configuración de SQL,
+     * y lo guarda en NominasRespaldos.dbo.ArchivoEquipo (RespaldoLog tipo EQUIPO). Debe correr en EDGAR
+     * (tarea "Nominas - Respaldo equipo"): es la que tiene la VM, OpenVPN y Tailscale.
+     * $idLog: el RespaldoLog SOLICITADO desde la web, si lo hay.
+     */
+    public function respaldoEquipo($origen, $idLog = 0){
+        ini_set('max_execution_time', 0);
+        ignore_user_abort(true);
+        if ($idLog) {
+            $id = (int) $idLog;
+            $this->db->query("UPDATE dbo.RespaldoLog SET estado = 'EN PROCESO', inicio = GETDATE() WHERE id = ?", array($id));
+        } else {
+            $id = (int) $this->db->query(
+                "DECLARE @t TABLE (id INT); SET NOCOUNT ON;
+                 INSERT INTO dbo.RespaldoLog (tipo, estado, origen) OUTPUT INSERTED.id INTO @t VALUES ('EQUIPO', 'EN PROCESO', ?);
+                 SELECT id FROM @t", array(substr($origen, 0, 60)))->row()->id;
+        }
+        $tz = new DateTimeZone('America/Mexico_City');   // php.ini trae Europe/Berlin
+        $sello  = (new DateTime('now', $tz))->format('Ymd_Hi');
+        $nombre = 'Equipo_conexiones_' . $sello . '.zip';
+        $temp   = rtrim(sys_get_temp_dir(), '\\/') . DIRECTORY_SEPARATOR;
+        $zipRuta = $temp . $nombre;
+        $avisos = array();
+        try {
+            $zip = new ZipArchive();
+            if ($zip->open($zipRuta, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) throw new Exception('No se pudo crear el ZIP en ' . $zipRuta);
+            $equipo = strtoupper(gethostname());
+            $p = $equipo . '/';
+
+            // --- esta computadora (EDGAR) ---
+            if (is_dir('C:\\herramientas')) $this->zipCarpeta($zip, 'C:\\herramientas', $p . 'herramientas', true, array('dahuanetsdk', 'logs', 'bin', 'obj', 'fotos'));
+            $this->zipTareas($zip, $p . 'tareas', $avisos);
+            $vpn = getenv('APPDATA') . '\\OpenVPN Connect';
+            if (is_dir($vpn . '\\profiles')) $this->zipCarpeta($zip, $vpn . '\\profiles', $p . 'OpenVPN Connect/profiles', false);
+            foreach (array('config.json', 'settings.json') as $f) if (is_file($vpn . '\\' . $f)) $zip->addFile($vpn . '\\' . $f, $p . 'OpenVPN Connect/' . $f);
+            foreach (array('C:\\Program Files\\OpenVPN\\config', getenv('USERPROFILE') . '\\OpenVPN\\config') as $d)
+                if (is_dir($d)) $this->zipCarpeta($zip, $d, $p . 'OpenVPN/' . basename(dirname($d)) . '_config', false);
+            $ts = 'C:\\Program Files\\Tailscale\\tailscale.exe';
+            if (is_file($ts)) {
+                $zip->addFromString($p . 'red/tailscale_status.txt', $this->salida('"' . $ts . '" status'));
+                $zip->addFromString($p . 'red/tailscale_status.json', $this->salida('"' . $ts . '" status --json'));
+            }
+            $zip->addFromString($p . 'red/ipconfig.txt', $this->salida('ipconfig /all'));
+            $zip->addFromString($p . 'red/route_print.txt', $this->salida('route print'));
+            $zip->addFromString($p . 'red/firewall_entrada.txt', $this->salida('netsh advfirewall firewall show rule name=all dir=in'));
+            if (is_file('C:\\Windows\\System32\\drivers\\etc\\hosts')) $zip->addFile('C:\\Windows\\System32\\drivers\\etc\\hosts', $p . 'red/hosts');
+            if (is_dir('C:\\xampp\\apache\\conf')) $this->zipCarpeta($zip, 'C:\\xampp\\apache\\conf', $p . 'xampp/apache/conf', false);
+            foreach (array('C:\\xampp\\php\\php.ini', 'C:\\xampp\\mysql\\bin\\my.ini', 'C:\\xampp\\xampp-control.ini') as $f)
+                if (is_file($f)) $zip->addFile($f, $p . 'xampp/' . str_replace('\\', '/', substr($f, 9)));
+            $app = rtrim(str_replace('/', '\\', FCPATH), '\\');
+            if (is_dir($app . '\\application\\config')) $this->zipCarpeta($zip, $app . '\\application\\config', $p . 'nomina/application/config', false);
+            foreach ((array) glob($app . '\\tools\\RelojSync\\*.bat') as $f) $zip->addFile($f, $p . 'nomina/tools/RelojSync/' . basename($f));
+            foreach (array('tools\\RelojSync\\relojsync.json', 'tools\\RelojSync\\publish\\relojsync.json') as $f)
+                if (is_file($app . '\\' . $f)) $zip->addFile($app . '\\' . $f, $p . 'nomina/' . str_replace('\\', '/', $f));
+
+            // --- máquina virtual de producción ---
+            if (is_file(self::VBOXMANAGE)) {
+                $vb = '"' . self::VBOXMANAGE . '"';
+                $info = $this->salida($vb . ' showvminfo "' . self::VM_NOMBRE . '" --machinereadable');
+                $zip->addFromString($p . 'virtualbox/showvminfo.txt', $info);
+                $zip->addFromString($p . 'virtualbox/list_vms.txt', $this->salida($vb . ' list vms'));
+                if (preg_match('/^CfgFile="(.+)"$/m', $info, $m) && is_file(stripslashes($m[1]))) {
+                    $zip->addFile(stripslashes($m[1]), $p . 'virtualbox/' . basename(stripslashes($m[1])));
+                }
+                $n = $this->zipVM($zip, 'VM/', $temp, $avisos);
+                if ($n === 0) $avisos[] = 'No se pudo leer la máquina virtual (¿apagada?).';
+            } else {
+                $avisos[] = 'En ' . $equipo . ' no está VirtualBox: no se respaldó la máquina virtual.';
+            }
+
+            // --- SQL Server ---
+            $nTablas = 0;
+            foreach ($this->tablasEquipo as $t) {
+                $r = $this->consultaDirecta("IF OBJECT_ID('dbo." . $t . "') IS NOT NULL SELECT * FROM dbo." . $t);
+                if (is_array($r)) { $zip->addFromString('SQL/' . $t . '.json', $this->json($r)); $nTablas++; }
+            }
+            $r = $this->consultaDirecta("SELECT s.name, s.product, s.provider, s.data_source, s.provider_string, s.catalog, s.is_linked,
+                                                l.uses_self_credential, l.remote_name
+                                         FROM sys.servers s LEFT JOIN sys.linked_logins l ON l.server_id = s.server_id ORDER BY s.name");
+            if (is_array($r)) $zip->addFromString('SQL/servidores_vinculados.json', $this->json($r));
+            $r = $this->consultaDirecta("SELECT j.name AS job, j.enabled, s.step_id, s.step_name, s.subsystem, s.database_name, s.command
+                                         FROM msdb.dbo.sysjobs j JOIN msdb.dbo.sysjobsteps s ON s.job_id = j.job_id ORDER BY j.name, s.step_id");
+            if (is_array($r)) $zip->addFromString('SQL/jobs_pasos.json', $this->json($r));
+            $r = $this->consultaDirecta("SELECT j.name AS job, sc.name AS horario, sc.enabled, sc.freq_type, sc.freq_interval, sc.freq_subday_type,
+                                                sc.freq_subday_interval, sc.active_start_time
+                                         FROM msdb.dbo.sysjobs j JOIN msdb.dbo.sysjobschedules js ON js.job_id = j.job_id
+                                         JOIN msdb.dbo.sysschedules sc ON sc.schedule_id = js.schedule_id ORDER BY j.name");
+            if (is_array($r)) $zip->addFromString('SQL/jobs_horarios.json', $this->json($r));
+
+            $zip->addFromString('LEEME.txt', $this->leemeEquipo($equipo, $avisos));
+            $archivos = $zip->numFiles;
+            if (!$zip->close()) throw new Exception('No se pudo cerrar el ZIP.');
+            $tamano = filesize($zipRuta);
+
+            $fh = fopen($zipRuta, 'rb');
+            $ok = sqlsrv_query($this->db->conn_id,
+                "INSERT INTO NominasRespaldos.dbo.ArchivoEquipo (idRespaldo, nombre, datos) VALUES (?, ?, ?)",
+                array($id, $nombre, array($fh, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STREAM(SQLSRV_ENC_BINARY), SQLSRV_SQLTYPE_VARBINARY('max'))));
+            fclose($fh);
+            if ($ok === false) {
+                $e = sqlsrv_errors();
+                throw new Exception('No se pudo guardar el ZIP en NominasRespaldos: ' . ($e ? $e[0]['message'] : ''));
+            }
+            $borrados = $this->limpiarArchivo('ArchivoEquipo', 'EQUIPO', 400);
+            $mensaje = 'Archivos: ' . $archivos . ' (' . $equipo . ', VM y ' . $nTablas . ' tablas).'
+                     . ($avisos ? ' No se pudo todo: ' . implode(' ', $avisos) : '')
+                     . ($borrados ? ' Se borraron ' . $borrados . ' respaldo(s) viejo(s).' : '');
+            $this->db->query("UPDATE dbo.RespaldoLog SET estado = 'OK', fin = GETDATE(), archivo = ?, tamanoBytes = ?, registros = ?, mensaje = ? WHERE id = ?",
+                array('NominasRespaldos: ' . $nombre, $tamano, $archivos, substr($mensaje, 0, 4000), $id));
+            return array('exito' => true, 'mensaje' => 'Respaldo de equipos y conexiones terminado: ' . $archivos . ' archivos, ' . round($tamano / 1048576, 1) . ' MB.'
+                         . ($avisos ? ' Avisos: ' . implode(' ', $avisos) : ''));
+        } catch (Exception $e) {
+            $this->db->query("UPDATE dbo.RespaldoLog SET estado = 'ERROR', fin = GETDATE(), mensaje = ? WHERE id = ?", array(substr($e->getMessage(), 0, 4000), $id));
+            return array('exito' => false, 'mensaje' => 'El respaldo de equipos y conexiones falló: ' . $e->getMessage());
+        } finally {
+            if (is_file($zipRuta)) @unlink($zipRuta);
+        }
+    }
+
+    /**
+     * Qué hacer en la tarea programada: el id de un respaldo pedido desde la web, true si ya toca el del mes
+     * (día 1 a la hora configurada; si se perdió, en cuanto se pueda, pero no más de un intento fallido cada 2 horas)
+     * o false.
+     */
+    public function tocaEquipo(){
+        $s = $this->db->query("SELECT TOP 1 id FROM dbo.RespaldoLog WHERE tipo = 'EQUIPO' AND estado = 'SOLICITADO' ORDER BY id")->row();
+        if ($s) return (int) $s->id;
+        $c = $this->db->query("SELECT activo, hora FROM dbo.RespaldoConfig WHERE tipo = 'EQUIPO'")->row_array();
+        if (!$c || !(int) $c['activo']) return false;
+        $ahora = new DateTime('now', new DateTimeZone('America/Mexico_City'));
+        $hora = preg_match('/^(\d{2}):(\d{2})/', (string) $c['hora'], $m) ? array((int) $m[1], (int) $m[2]) : array(3, 0);
+        $turno = (clone $ahora)->modify('first day of this month')->setTime($hora[0], $hora[1]);
+        if ($turno > $ahora) $turno->modify('first day of last month')->setTime($hora[0], $hora[1]);
+        $r = $this->db->query("SELECT SUM(CASE WHEN estado IN ('OK', 'EN PROCESO') AND inicio >= ? THEN 1 ELSE 0 END) AS hecho,
+                                      SUM(CASE WHEN estado = 'ERROR' AND inicio >= DATEADD(HOUR, -2, GETDATE()) THEN 1 ELSE 0 END) AS fallo
+                               FROM dbo.RespaldoLog WHERE tipo = 'EQUIPO'", array($turno->format('Y-m-d H:i:s')))->row();
+        return !($r && ((int) $r->hecho > 0 || (int) $r->fallo > 0));
+    }
+
+    /** Agrega una carpeta al ZIP. $soloConfig: solo scripts/configuración de menos de 2 MB; $saltar: carpetas (en minúsculas) que no entran. */
+    private function zipCarpeta(ZipArchive $zip, $dir, $prefijo, $soloConfig, array $saltar = array()){
+        $dir = rtrim($dir, '\\/');
+        $it = new RecursiveIteratorIterator(
+            new RecursiveCallbackFilterIterator(
+                new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
+                function ($f) use ($saltar) { return !($f->isDir() && in_array(strtolower($f->getFilename()), $saltar, true)); }),
+            RecursiveIteratorIterator::LEAVES_ONLY);
+        $n = 0;
+        foreach ($it as $f) {
+            if (!$f->isFile() || !$f->isReadable()) continue;
+            if ($soloConfig && (!in_array(strtolower($f->getExtension()), $this->extEquipo, true) || $f->getSize() > 2097152)) continue;
+            $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($dir) + 1));
+            if ($zip->addFile($f->getPathname(), $prefijo . '/' . $rel)) $n++;
+        }
+        return $n;
+    }
+
+    /** Exporta en XML las tareas programadas propias de esta computadora (para schtasks /create /xml). */
+    private function zipTareas(ZipArchive $zip, $prefijo, array &$avisos){
+        $lista = $this->salida('schtasks /query /fo csv /nh');
+        $nombres = array();
+        foreach (preg_split('/\r?\n/', $lista) as $l) {
+            if (preg_match('/^"([^"]+)"/', $l, $m) && !preg_match($this->tareasAjenas, $m[1])) $nombres[$m[1]] = true;
+        }
+        $n = 0;
+        foreach (array_keys($nombres) as $t) {
+            $xml = $this->salida('schtasks /query /xml /tn "' . str_replace('"', '', $t) . '"');
+            if (strpos($xml, '<Task') === false) continue;
+            // schtasks lo escribe en la página de la consola (850) aunque diga UTF-16: se deja en UTF-16 para que /create /xml lo acepte
+            $xml = "\xFF\xFE" . mb_convert_encoding($xml, 'UTF-16LE', 'CP850');
+            $zip->addFromString($prefijo . '/' . trim(preg_replace('/[^A-Za-z0-9 _.()-]+/', '_', $t), '_ ') . '.xml', $xml);
+            $n++;
+        }
+        $zip->addFromString($prefijo . '/lista_completa.txt', $this->salida('schtasks /query /fo list /v'));
+        if (!$n) $avisos[] = 'No se pudieron exportar las tareas programadas.';
+        return $n;
+    }
+
+    /**
+     * Entra a la máquina virtual con la cuenta de publicar.php (VBoxManage guestcontrol): ahí un script de
+     * PowerShell junta su configuración en un ZIP, se trae y se agrega con el prefijo $prefijo.
+     * Regresa cuántos archivos se agregaron (0 si no se pudo).
+     */
+    private function zipVM(ZipArchive $zip, $prefijo, $temp, array &$avisos){
+        $this->config->load('publicar', TRUE, TRUE);
+        $usuario = preg_replace('/^.*\\\\/', '', (string) $this->config->item('publicar_usuario', 'publicar'));
+        $clave = (string) $this->config->item('publicar_clave', 'publicar');
+        if ($usuario === '' || $clave === '') { $avisos[] = 'No hay cuenta de la VM en application/config/publicar.php.'; return 0; }
+        $clvArch = $temp . 'eq_' . uniqid() . '.tmp';
+        $ps1 = $temp . 'equipo_vm_' . uniqid() . '.ps1';
+        $zipHost = $temp . 'equipo_vm_' . uniqid() . '.zip';
+        // en la carpeta temporal de esa cuenta (no puede listar C:\Windows\Temp y ahí el borrado fallaba en silencio)
+        $tmpVM = 'C:\\Users\\' . $usuario . '\\AppData\\Local\\Temp\\';
+        $unico = uniqid();
+        $zipVM = $tmpVM . 'equipo_vm_' . $unico . '.zip';
+        $ps1VM = $tmpVM . 'equipo_vm_' . $unico . '.ps1';
+        $n = 0;
+        try {
+            file_put_contents($clvArch, $clave);
+            file_put_contents($ps1, $this->scriptEquipoVM($zipVM, $tmpVM . 'equipo_vm_' . $unico));
+            $base = '"' . self::VBOXMANAGE . '" guestcontrol "' . self::VM_NOMBRE . '" ';
+            $cuenta = ' --username "' . str_replace('"', '', $usuario) . '" --passwordfile "' . $clvArch . '" ';
+            $o1 = $this->salida($base . 'copyto' . $cuenta . '"' . $ps1 . '" "' . $ps1VM . '"');
+            $o2 = $this->salida($base . 'run' . $cuenta . '--timeout 900000 --exe "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -- -NoProfile -ExecutionPolicy Bypass -File "' . $ps1VM . '"');
+            $o3 = $this->salida($base . 'copyfrom' . $cuenta . '"' . $zipVM . '" "' . $zipHost . '"');
+            $this->salida($base . 'run' . $cuenta . '--timeout 60000 --exe "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -- -NoProfile -Command "Remove-Item ' . $zipVM . ',' . $ps1VM . ' -Force"');
+            $vm = new ZipArchive();
+            if (is_file($zipHost) && $vm->open($zipHost) === true) {
+                for ($i = 0; $i < $vm->numFiles; $i++) {
+                    $nom = str_replace('\\', '/', $vm->getNameIndex($i));   // Compress-Archive de PowerShell 5 guarda con \
+                    if (substr($nom, -1) === '/') continue;
+                    if ($zip->addFromString($prefijo . $nom, $vm->getFromIndex($i))) $n++;
+                }
+                $vm->close();
+            } else {
+                $avisos[] = 'VM: ' . trim(substr(str_replace($clave, '***', $o1 . ' ' . $o2 . ' ' . $o3), 0, 300));
+            }
+        } finally {
+            foreach (array($clvArch, $ps1, $zipHost) as $f) if (is_file($f)) @unlink($f);
+        }
+        return $n;
+    }
+
+    /** Script que corre dentro de la VM: copia su configuración a una carpeta y la comprime en $zipVM. */
+    private function scriptEquipoVM($zipVM, $dirVM){
+        $ext = implode(',', array_map(function ($e) { return "'*." . $e . "'"; }, $this->extEquipo));
+        return <<<PS1
+\$ErrorActionPreference = 'SilentlyContinue'
+\$d = '$dirVM'
+Remove-Item \$d -Recurse -Force
+New-Item -ItemType Directory \$d | Out-Null
+function Copiar(\$src, \$dst) { if (Test-Path \$src) { New-Item -ItemType Directory (Split-Path "\$d\\\$dst") -Force | Out-Null; Copy-Item \$src "\$d\\\$dst" -Recurse -Force } }
+Copiar 'C:\\xampp\\apache\\conf' 'xampp\\apache\\conf'
+Copiar 'C:\\xampp\\php\\php.ini' 'xampp\\php\\php.ini'
+Copiar 'C:\\xampp\\xampp-control.ini' 'xampp\\xampp-control.ini'
+Copiar 'C:\\xampp\\htdocs\\nomina\\application\\config' 'nomina\\application\\config'
+Copiar 'C:\\xampp\\htdocs\\nomina\\tools\\RelojSync\\relojsync.json' 'nomina\\tools\\RelojSync\\relojsync.json'
+Copiar 'C:\\xampp\\htdocs\\nomina\\tools\\RelojSync\\publish\\relojsync.json' 'nomina\\tools\\RelojSync\\publish\\relojsync.json'
+Get-ChildItem 'C:\\xampp\\htdocs\\nomina\\tools\\RelojSync\\*.bat' | ForEach-Object { Copiar \$_.FullName ('nomina\\tools\\RelojSync\\' + \$_.Name) }
+Get-ChildItem 'C:\\ReplicaNominas' -File | Where-Object { \$_.Length -lt 2MB -and \$_.Extension -ne '.log' } | ForEach-Object { Copiar \$_.FullName ('ReplicaNominas\\' + \$_.Name) }
+if (Test-Path 'C:\\herramientas') {
+  Get-ChildItem 'C:\\herramientas' -Recurse -File -Include $ext | Where-Object { \$_.Length -lt 2MB -and \$_.FullName -notmatch '\\\\(logs|bin|obj)\\\\' } |
+    ForEach-Object { Copiar \$_.FullName ('herramientas' + \$_.FullName.Substring(15)) }
+}
+Copiar 'C:\\Windows\\System32\\drivers\\etc\\hosts' 'red\\hosts'
+New-Item -ItemType Directory "\$d\\red" -Force | Out-Null
+ipconfig /all | Out-File "\$d\\red\\ipconfig.txt" -Encoding utf8
+route print | Out-File "\$d\\red\\route_print.txt" -Encoding utf8
+netsh advfirewall firewall show rule name=all dir=in | Out-File "\$d\\red\\firewall_entrada.txt" -Encoding utf8
+Get-ChildItem 'C:\\Users\\Public\\Documents' -File -Include *.bat,*.ps1,*.cmd,*.txt -Recurse | Where-Object { \$_.Length -lt 2MB } | ForEach-Object { Copiar \$_.FullName ('Public_Documents\\' + \$_.Name) }
+sc.exe qc Apache2.4 2>&1 | Out-File "\$d\\servicio_apache.txt" -Encoding utf8
+New-Item -ItemType Directory "\$d\\tareas" -Force | Out-Null
+schtasks /query /fo list /v | Out-File "\$d\\tareas\\lista_completa.txt" -Encoding utf8
+Get-ScheduledTask | Where-Object { \$_.TaskPath -notlike '\\Microsoft\\*' } | ForEach-Object {
+  \$n = (\$_.TaskPath.Trim('\\') + ' ' + \$_.TaskName).Trim() -replace '[^A-Za-z0-9 _.()-]', '_'
+  Export-ScheduledTask -TaskName \$_.TaskName -TaskPath \$_.TaskPath | Out-File "\$d\\tareas\\\$n.xml" -Encoding unicode
+}
+Get-Service | Where-Object { \$_.StartType -eq 'Automatic' } | Select-Object Name, DisplayName, Status | Format-Table -AutoSize | Out-String -Width 250 | Out-File "\$d\\servicios_automaticos.txt" -Encoding utf8
+Remove-Item '$zipVM' -Force
+Compress-Archive -Path "\$d\\*" -DestinationPath '$zipVM' -Force
+Remove-Item \$d -Recurse -Force
+PS1;
+    }
+
+    /** Corre un comando y regresa lo que escribe (stdout y stderr). */
+    private function salida($cmd){
+        return (string) shell_exec($cmd . ' 2>&1');
+    }
+
+    /** SELECT directo con sqlsrv (sin el db_debug de CodeIgniter): filas o null si falla. */
+    private function consultaDirecta($sql){
+        $st = @sqlsrv_query($this->db->conn_id, $sql);
+        if ($st === false) return null;
+        $filas = array();
+        do {
+            while ($f = sqlsrv_fetch_array($st, SQLSRV_FETCH_ASSOC)) {
+                foreach ($f as $k => $v) if ($v instanceof DateTime) $f[$k] = $v->format('Y-m-d H:i:s');
+                $filas[] = $f;
+            }
+        } while (sqlsrv_next_result($st));
+        sqlsrv_free_stmt($st);
+        return $filas;
+    }
+
+    private function json($datos){
+        $j = json_encode($datos, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        return $j === false ? '[]' : $j;
+    }
+
+    /** Borra de $tabla (NominasRespaldos) lo más viejo que los días configurados del tipo. */
+    private function limpiarArchivo($tabla, $tipo, $diasDefecto){
+        if (!in_array($tabla, array('ArchivoEquipo'), true)) return 0;
+        $r = $this->db->query(
+            "DECLARE @dias INT = (SELECT retencionDias FROM dbo.RespaldoConfig WHERE tipo = ?);
+             DECLARE @b TABLE (id INT); SET NOCOUNT ON;
+             DELETE a OUTPUT DELETED.idRespaldo INTO @b
+               FROM NominasRespaldos.dbo." . $tabla . " a
+              WHERE a.fecha < DATEADD(DAY, -ISNULL(@dias, ?), GETDATE());
+             UPDATE l SET estado = 'BORRADO' FROM dbo.RespaldoLog l JOIN @b b ON b.id = l.id;
+             SELECT COUNT(*) AS n FROM @b", array($tipo, (int) $diasDefecto))->row();
+        return $r ? (int) $r->n : 0;
+    }
+
+    private function leemeEquipo($equipo, array $avisos){
+        $f = (new DateTime('now', new DateTimeZone('America/Mexico_City')))->format('Y-m-d H:i');
+        return "RESPALDO DE EQUIPOS Y CONEXIONES - Nóminas\r\n"
+             . "Hecho: " . $f . " en " . $equipo . "\r\n\r\n"
+             . "CONTIENE CONTRASEÑAS Y LLAVES (VPN, certificados, cuentas de la base). No lo compartas.\r\n\r\n"
+             . "Carpetas:\r\n"
+             . "  " . $equipo . "/herramientas      C:\\herramientas (scripts de la VM, RelojSyncVPN, fotos de cámaras; sin binarios)\r\n"
+             . "  " . $equipo . "/tareas            tareas programadas en XML\r\n"
+             . "  " . $equipo . "/OpenVPN Connect   perfil .ovpn (VPN de la oficina de IBF) y ajustes\r\n"
+             . "  " . $equipo . "/red               Tailscale, ipconfig, rutas, firewall, hosts\r\n"
+             . "  " . $equipo . "/xampp, nomina     Apache/PHP, application/config, relojsync.json\r\n"
+             . "  " . $equipo . "/virtualbox        definición de la máquina virtual (.vbox) y su información\r\n"
+             . "  VM/                  lo mismo de la máquina virtual de producción (SISAI)\r\n"
+             . "  SQL/                 tablas de configuración (JSON), servidores vinculados y jobs del Agent\r\n\r\n"
+             . "Cómo restaurar:\r\n"
+             . "  - Tarea programada: schtasks /create /tn \"<nombre>\" /xml \"<archivo>.xml\" (como administrador si es de SYSTEM).\r\n"
+             . "  - OpenVPN Connect: Import Profile > File > el .ovpn; marcar Connect latest al iniciar y guardar la contraseña.\r\n"
+             . "  - Tailscale: instalar, iniciar sesión con la misma cuenta; las rutas de subred (p. ej. 192.168.1.0/24 de\r\n"
+             . "    DESKTOP-9I0E5U7) se aprueban en la consola de administración de Tailscale.\r\n"
+             . "  - RelojSync en EDGAR para el reloj por VPN: C:\\herramientas\\RelojSyncVPN (compilar tools/RelojSync del código\r\n"
+             . "    y copiar el relojsync.json de aquí); la tarea \"Nominas - RelojSync VPN\" está en tareas/.\r\n"
+             . "  - Tareas de la VM: la cuenta con que se entra no ve las de SYSTEM (por eso solo hay lista_completa.txt);\r\n"
+             . "    como administrador (edgar) en la VM:\r\n"
+             . "      schtasks /create /tn \"RelojSync\" /ru SYSTEM /sc minute /mo 30 /st 00:15 /tr \"C:\\xampp\\htdocs\\nomina\\tools\\RelojSync\\sync_tarea.bat\" /f\r\n"
+             . "    Apache como servicio: VM/Public_Documents/Instalar_Apache_Servicio.bat (como administrador).\r\n"
+             . "    URL pública: tailscale funnel --bg https+insecure://127.0.0.1:8443, como edgar en la VM (los nodos se ven en " . $equipo . "/red/tailscale_status.txt).\r\n"
+             . "  - Máquina virtual: VBoxManage registervm \"<ruta>\\WINDOWS 10.vbox\" (el disco .vdi va aparte, no está aquí).\r\n"
+             . "  - Tablas de SQL: son de consulta; la base completa está en el respaldo BASE.\r\n"
+             . ($avisos ? "\r\nAvisos de este respaldo:\r\n  - " . implode("\r\n  - ", $avisos) . "\r\n" : '');
+    }
+
     /**
      * Manda al navegador el ZIP de código guardado. Es grande (decenas de MB): se lee como flujo
      * sin búfer, por pedazos, porque el driver sqlsrv no deja consultas con búfer de más de 50 MB.
@@ -273,9 +628,13 @@ class RespaldoModel extends CI_Model {
         return $this->enviarArchivo('ArchivoRostros', $id);
     }
 
+    public function enviarArchivoEquipo($id){
+        return $this->enviarArchivo('ArchivoEquipo', $id);
+    }
+
     /** $tabla: ArchivoCodigo o ArchivoRostros (fijo, nunca viene del usuario). */
     private function enviarArchivo($tabla, $id){
-        if (!in_array($tabla, array('ArchivoCodigo', 'ArchivoRostros'), true)) return false;
+        if (!in_array($tabla, array('ArchivoCodigo', 'ArchivoRostros', 'ArchivoEquipo'), true)) return false;
         $st = sqlsrv_query($this->db->conn_id,
             "SELECT a.nombre, DATALENGTH(a.datos) AS tamano, a.datos
                FROM NominasRespaldos.dbo." . $tabla . " a
@@ -298,8 +657,8 @@ class RespaldoModel extends CI_Model {
     // ---------------- Copia en una computadora (p. ej. la carpeta de MEGA de EDGAR) ----------------
 
     /** Días que se guardan en la copia de la computadora, por tipo (la nube gratuita tiene poco espacio). */
-    private $diasCopiaLocal = array('BASE' => 7, 'CHECADAS' => 30, 'CODIGO' => 7, 'ROSTROS' => 28);
-    private $carpetasCopiaLocal = array('BASE' => 'Base', 'CHECADAS' => 'Checadas', 'CODIGO' => 'Codigo', 'ROSTROS' => 'Rostros');
+    private $diasCopiaLocal = array('BASE' => 7, 'CHECADAS' => 30, 'CODIGO' => 7, 'ROSTROS' => 28, 'EQUIPO' => 400);
+    private $carpetasCopiaLocal = array('BASE' => 'Base', 'CHECADAS' => 'Checadas', 'CODIGO' => 'Codigo', 'ROSTROS' => 'Rostros', 'EQUIPO' => 'Equipo');
 
     /** Configuración y resultado de la última copia (ConfigSistema respaldo_copia_local / _ultima). */
     public function copiaLocalEstado(){
@@ -330,10 +689,10 @@ class RespaldoModel extends CI_Model {
 
             $filas = $this->db->query(
                 "SELECT l.id, l.tipo, l.archivo, CONVERT(VARCHAR(19), l.fin, 120) AS fin FROM dbo.RespaldoLog l
-                 WHERE l.estado = 'OK' AND l.tipo IN ('BASE', 'CHECADAS', 'CODIGO', 'ROSTROS')
-                   AND l.fin >= DATEADD(DAY, -CASE l.tipo WHEN 'BASE' THEN ? WHEN 'CHECADAS' THEN ? WHEN 'CODIGO' THEN ? ELSE ? END, GETDATE())
+                 WHERE l.estado = 'OK' AND l.tipo IN ('BASE', 'CHECADAS', 'CODIGO', 'ROSTROS', 'EQUIPO')
+                   AND l.fin >= DATEADD(DAY, -CASE l.tipo WHEN 'BASE' THEN ? WHEN 'CHECADAS' THEN ? WHEN 'CODIGO' THEN ? WHEN 'EQUIPO' THEN ? ELSE ? END, GETDATE())
                  ORDER BY l.id",
-                array($this->diasCopiaLocal['BASE'], $this->diasCopiaLocal['CHECADAS'], $this->diasCopiaLocal['CODIGO'], $this->diasCopiaLocal['ROSTROS']))->result_array();
+                array($this->diasCopiaLocal['BASE'], $this->diasCopiaLocal['CHECADAS'], $this->diasCopiaLocal['CODIGO'], $this->diasCopiaLocal['EQUIPO'], $this->diasCopiaLocal['ROSTROS']))->result_array();
             foreach ($filas as $f) {
                 $nombre = basename(str_replace('NominasRespaldos: ', '', str_replace('\\', '/', (string) $f['archivo'])));
                 if ($nombre === '' || !preg_match('/^[A-Za-z0-9_.-]+$/', $nombre)) continue;
@@ -347,7 +706,7 @@ class RespaldoModel extends CI_Model {
                     $sql = "SELECT BulkColumn FROM OPENROWSET(BULK N'" . str_replace("'", "''", $f['archivo']) . "', SINGLE_BLOB) x";
                     $par = array();
                 } else {
-                    $tabla = array('CHECADAS' => 'ArchivoChecadas', 'CODIGO' => 'ArchivoCodigo', 'ROSTROS' => 'ArchivoRostros');
+                    $tabla = array('CHECADAS' => 'ArchivoChecadas', 'CODIGO' => 'ArchivoCodigo', 'ROSTROS' => 'ArchivoRostros', 'EQUIPO' => 'ArchivoEquipo');
                     $sql = "SELECT datos FROM NominasRespaldos.dbo." . $tabla[$f['tipo']] . " WHERE idRespaldo = ?";
                     $par = array((int) $f['id']);
                 }
@@ -563,7 +922,7 @@ class RespaldoModel extends CI_Model {
     // ------------------------------------------------------------------------------------------
     const ALERTA_PARA = 'ocastaneda@apparelinternational.com; emadrigal@apparelinternational.com';
     private $nombresTipo = array('BASE' => 'Base de datos completa', 'LOG' => 'Log de transacciones', 'CHECADAS' => 'Checadas (CSV en ZIP)',
-                                 'CODIGO' => 'Código del sistema (PHP en ZIP)', 'ROSTROS' => 'Rostros de los relojes (semanal)');
+                                 'CODIGO' => 'Código del sistema (PHP en ZIP)', 'ROSTROS' => 'Rostros de los relojes (semanal)', 'EQUIPO' => 'Equipos y conexiones (mensual)');
 
     /**
      * Respaldos automáticos (activos) cuyo último respaldo correcto tiene más de un día de retraso:
@@ -575,7 +934,7 @@ class RespaldoModel extends CI_Model {
         $ahora = new DateTime('now', new DateTimeZone('America/Mexico_City'));
         foreach ($this->config() as $c) {
             if (!(int) $c['activo']) continue;
-            $frecuenciaH = $c['tipo'] === 'LOG' ? max(1, (int) $c['cadaMinutos']) / 60 : ($c['tipo'] === 'ROSTROS' ? 168 : 24);
+            $frecuenciaH = $c['tipo'] === 'LOG' ? max(1, (int) $c['cadaMinutos']) / 60 : ($c['tipo'] === 'ROSTROS' ? 168 : ($c['tipo'] === 'EQUIPO' ? 744 : 24));
             $limiteH = $frecuenciaH + 24;
             $horas = $c['ultimoOk'] ? ($ahora->getTimestamp() - (new DateTime($c['ultimoOk'], new DateTimeZone('America/Mexico_City')))->getTimestamp()) / 3600 : null;
             if ($horas === null || $horas > $limiteH) {

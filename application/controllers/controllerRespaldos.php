@@ -7,7 +7,7 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  */
 class controllerRespaldos extends CI_Controller {
 
-    private $tipos = array('BASE', 'LOG', 'CHECADAS', 'CODIGO', 'ROSTROS');
+    private $tipos = array('BASE', 'LOG', 'CHECADAS', 'CODIGO', 'ROSTROS', 'EQUIPO');
 
     function __construct() {
         parent::__construct();
@@ -213,6 +213,21 @@ class controllerRespaldos extends CI_Controller {
     }
 
     /**
+     * Tarea programada de Windows "Nominas - Respaldo equipo" (en EDGAR, cada 15 minutos):
+     *   C:\xampp\php\php.exe C:\xampp\htdocs\nomina\index.php controllerRespaldos equipoProgramado
+     * Respaldo mensual de la preparación de los equipos y conexiones (EDGAR, la VM, OpenVPN, Tailscale,
+     * tareas, configs): el día 1 a la hora configurada, o el que se pidió con "Respaldar ahora" en la web.
+     * "ahora" lo hace en ese momento.
+     */
+    public function equipoProgramado($cuando = ''){
+        if (!is_cli()) { show_404(); return; }
+        $toca = $cuando === 'ahora' ? true : $this->RespaldoModel->tocaEquipo();
+        if ($toca === false) { echo "No toca todavía.\n"; return; }
+        $r = $this->RespaldoModel->respaldoEquipo($cuando === 'ahora' ? 'Manual (línea de comandos)' : 'Programado', is_int($toca) ? $toca : 0);
+        echo $r['mensaje'] . "\n";
+    }
+
+    /**
      * Tarea programada de Windows "Nominas - Copia respaldos MEGA" (en EDGAR, cada hora):
      *   C:\xampp\php\php.exe C:\xampp\htdocs\nomina\index.php controllerRespaldos copiaLocal
      * Baja a la carpeta de esta computadora (ConfigSistema respaldo_copia_local, p. ej. la de MEGA)
@@ -250,6 +265,7 @@ class controllerRespaldos extends CI_Controller {
         $archivo = $this->RespaldoModel->archivoChecadas((int) $id);
         if (!$archivo && $this->RespaldoModel->enviarArchivoCodigo((int) $id)) exit;
         if (!$archivo && $this->RespaldoModel->enviarArchivoRostros((int) $id)) exit;
+        if (!$archivo && $this->RespaldoModel->enviarArchivoEquipo((int) $id)) exit;
         if (!$archivo) { show_error('No se encontró el archivo del respaldo.', 404); return; }
         header('Content-Type: application/zip');
         header('Content-Disposition: attachment; filename="' . $archivo['nombre'] . '"');
