@@ -161,7 +161,8 @@ $(function () {
     };
 
     /* ---------- reportes (Datos para la impresión) ---------- */
-    var repOpc = {}, REPORTES = { listado: 'Listado de la nómina', tabular: 'Listado de la nómina tabular' };
+    var repOpc = {}, REPORTES = { listado: 'Listado de la nómina', tabular: 'Listado de la nómina tabular', moneda: 'Desglose de moneda',
+        pagos: 'Relación de pagos de nómina', relaciones: 'Relaciones de la nómina' };
     var TIPO_NOM = ETIQ.tiponom;
     function llenarValor() {
         var g = $('input[name="grupo"]:checked').val(), o = repOpc[$('#msEmpresa').val()], lista = null;
@@ -185,8 +186,13 @@ $(function () {
             // Como Microsip: la nómina seleccionada en la carpeta de aperturas
             if (actual === 'aperturas' && sel >= 0 && vista[sel] && $('#msRepNomina option[value="' + vista[sel].ID + '"]').length) $('#msRepNomina').val(vista[sel].ID);
             var tab = clave === 'tabular';
-            $('#msRepOpciones input[name="moneda"], #msRepOpciones input[name="obligaciones"], #msRepOpciones input[name="soloTotales"], #msRepOpciones input[name="paginaNueva"], #msRepOpciones input[name="conceptos"]')
-                .closest('label').toggle(!tab);
+            // Cada reporte muestra solo sus opciones (data-rep = reportes que la usan)
+            $('#msRepOpciones [data-rep]').each(function () { $(this).toggleClass('ms-oculto', (' ' + $(this).data('rep') + ' ').indexOf(' ' + clave + ' ') < 0); });
+            $('#msRepOpciones').toggleClass('ms-oculto', tab);
+            $('#msRepOrden option[value="cuenta"]').prop('disabled', clave !== 'pagos').toggle(clave === 'pagos');
+            if (clave !== 'pagos' && $('#msRepOrden').val() === 'cuenta') $('#msRepOrden').val('numero');
+            $('#msRepPagNueva').text(clave === 'relaciones' ? 'Página nueva por concepto' : (clave === 'listado' ? 'Página nueva' : 'Página nueva por grupo'));
+            $('#msRepConcepto').html((o.conceptos || []).map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.nombre) + '</option>'; }).join(''));
             $('#msRepVer').html(tab ? '<i class="fa fa-file-excel-o"></i> Generar Excel' : '<i class="fa fa-eye"></i> Vista previa');
             llenarValor();
             $('#msReporte').modal('show');
@@ -202,6 +208,7 @@ $(function () {
             .fail(function (x, s) { desbloquear(); aviso('No se pudo leer', 'Error ' + (x.status || s), 'error'); });
     }
     $('input[name="grupo"], #msRepAgrupa').on('change', llenarValor);
+    $('#msReporte input[name="unConcepto"]').on('change', function () { $('#msRepConcepto').prop('disabled', !this.checked); });
     $('#msRepAgrupa').on('focus click', function () { $('input[name="grupo"][value="agrupados"]').prop('checked', true); llenarValor(); });
     $('#msRepForm').on('submit', function () {
         var radio = $('input[name="grupo"]:checked'), g = radio.val(), txt = '';

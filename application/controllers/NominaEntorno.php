@@ -68,12 +68,17 @@ class NominaEntorno extends CI_Controller {
         if (function_exists('session_write_close')) session_write_close();
         $p = $this->input->post();
         $empresa = (int) $p['empresa'];
-        $reporte = isset($p['reporte']) ? $p['reporte'] : 'listado';
+        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones'), true) ? $p['reporte'] : 'listado';
         $si = function ($k) use ($p) { return !empty($p[$k]) && $p[$k] !== '0'; };
+        $soloListado = $reporte === 'listado';
         $o = array('grupo' => isset($p['grupo']) ? $p['grupo'] : 'todos', 'valor' => isset($p['valor']) ? $p['valor'] : '',
-            'orden' => isset($p['orden']) ? $p['orden'] : 'numero', 'conceptos' => $si('conceptos') || $reporte === 'tabular',
-            'soloTotales' => $si('soloTotales'), 'paginaNueva' => $si('paginaNueva'),
-            'moneda' => $si('moneda') && $reporte !== 'tabular', 'obligaciones' => $si('obligaciones') && $reporte !== 'tabular');
+            'orden' => isset($p['orden']) ? $p['orden'] : 'numero',
+            'conceptos' => ($si('conceptos') && $soloListado) || in_array($reporte, array('tabular', 'relaciones'), true),
+            'soloTotales' => $si('soloTotales') && $reporte !== 'tabular', 'paginaNueva' => $si('paginaNueva') && $reporte !== 'tabular',
+            'moneda' => ($si('moneda') && $soloListado) || $reporte === 'moneda', 'obligaciones' => $si('obligaciones') && $soloListado,
+            // Relaciones de la nómina: un concepto ("P|clave" / "R|clave") o todos
+            'concepto' => $reporte === 'relaciones' && $si('unConcepto') && !empty($p['concepto']) ? (string) $p['concepto'] : '');
+        if ($o['orden'] === 'cuenta' && $reporte !== 'pagos') $o['orden'] = 'numero';
         $this->load->model('NominaReportesModel');
         try {
             $d = $this->NominaReportesModel->listado($empresa, (int) $p['nomina'], $o);
@@ -85,7 +90,12 @@ class NominaEntorno extends CI_Controller {
         foreach ($this->NominaModel->empresas() as $e) if ((int) $e['id'] === $empresa) $empresaNombre = $e['nombre'];
         $d['empresa'] = $empresaNombre; $d['opciones'] = $o; $d['grupoTexto'] = isset($p['grupoTexto']) ? $p['grupoTexto'] : '';
         if ($reporte === 'tabular') { $this->listadoTabular($d); return; }
-        $this->load->view('NominaReporteListadoView', $d);
+        if ($reporte === 'listado') { $this->load->view('NominaReporteListadoView', $d); return; }
+        // Desglose de moneda / Relación de pagos de nómina / Relaciones de la nómina
+        $d['reporte'] = $reporte;
+        if ($reporte === 'pagos' && $o['orden'] === 'cuenta')   // como Microsip: por cuenta bancaria solo entran cheques y transferencias
+            $d['empleados'] = array_values(array_filter($d['empleados'], function ($e) { return in_array($e['formaPago'], array('C', 'T'), true); }));
+        $this->load->view('NominaReporteRelacionView', $d);
     }
 
     /** Listado de la nómina tabular: Excel con los conceptos de percepción y deducción en columnas. */

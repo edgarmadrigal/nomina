@@ -48,6 +48,9 @@ class NominaReportesModel extends CI_Model {
             'registros' => $lista("SELECT r.REG_PATRONAL_ID AS ID, TRIM(r.NUM_REG_PATRONAL) || ' ' || COALESCE(r.DESCRIPCION, '') AS NOMBRE FROM REG_PATRONALES r ORDER BY 2"),
             'empleados' => $lista("SELECT e.EMPLEADO_ID AS ID, TRIM(e.NUMERO) || ' ' || e.NOMBRE_COMPLETO AS NOMBRE FROM EMPLEADOS e WHERE EXISTS (SELECT 1 FROM PAGOS_NOMINA p WHERE p.EMPLEADO_ID = e.EMPLEADO_ID AND p.FECHA >= CURRENT_DATE - 400) ORDER BY e.NOMBRE_COMPLETO"),
             'formasPago' => array(array('id' => 'E', 'nombre' => 'Efectivo'), array('id' => 'C', 'nombre' => 'Cheque'), array('id' => 'T', 'nombre' => 'Transferencia')),
+            'conceptos' => array_map(function ($c) {
+                return array('id' => $c['NAT'] . '|' . trim($c['CLAVE']), 'nombre' => trim($c['CLAVE']) . ' ' . self::t($c['NOMBRE']) . ($c['NAT'] === 'P' ? ' (percepción)' : ' (deducción)'));
+            }, $this->oq($empresa, "SELECT c.NATURALEZA AS NAT, c.CLAVE AS CLAVE, c.NOMBRE AS NOMBRE FROM CONCEPTOS_NO c ORDER BY c.NATURALEZA, c.CLAVE")),
         );
     }
 
@@ -82,8 +85,10 @@ class NominaReportesModel extends CI_Model {
             "p.SALARIO_INTEG AS SDI, p.DIAS_TRAB AS DIAS, p.DIAS_COT AS DCOT, p.FALTAS_DEC AS FALTAS, p.HORAS_EXT_DEC AS HEXT, p.DIAS_INCAP AS DINC, p.DIAS_VAC AS DVAC, " .
             "p.FORMA_PAGO AS FPAGO, p.TOTAL_PERCEP AS TP, p.TOTAL_RETEN AS TR, p.TOTAL_PERCEP_ESPECIE AS TPE, p.TOTAL_PERCEP_GRAV AS TG, p.TOTAL_PERCEP_EXEN AS TE, " .
             "p.BASE_IMPTO_ESTATAL AS BIE, p.SBC_EXCED AS B_EXC, p.SBC_SMDF AS B_SMDF, p.SBC_RIESGO AS B_RIE, p.SBC_INFON AS B_INF, p.SBC_DIN AS B_DIN, " .
-            "p.SBC_RETIRO AS B_RET, p.SBC_IV_CV AS B_IVCV, p.CFDI_CERTIFICADO AS TIMBRADO " .
+            "p.SBC_RETIRO AS B_RET, p.SBC_IV_CV AS B_IVCV, p.CFDI_CERTIFICADO AS TIMBRADO, " .
+            "COALESCE(p.NUM_CTABAN_PAGO_ELECT, e.NUM_CTABAN_PAGO_ELECT) AS CTA, e.TIPO_CTABAN_PAGO_ELECT AS TCTA, g.NOMBRE AS GRUPOPE, p.NUM_CHEQUE AS CHEQUE " .
             "FROM PAGOS_NOMINA p JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID LEFT JOIN DEPTOS_NO d ON d.DEPTO_NO_ID = p.DEPTO_NO_ID " .
+            "LEFT JOIN GRUPOS_PAGOS_ELECT g ON g.GRUPO_PAGO_ELECT_ID = e.GRUPO_PAGO_ELECT_ID " .
             "LEFT JOIN PUESTOS_NO pu ON pu.PUESTO_NO_ID = p.PUESTO_NO_ID LEFT JOIN REG_PATRONALES r ON r.REG_PATRONAL_ID = e.REG_PATRONAL_ID " .
             "WHERE p.NOMINA_ID = $nominaId$w");
 
@@ -138,7 +143,8 @@ class NominaReportesModel extends CI_Model {
                 'curp' => self::t($p['CURP']), 'departamento' => self::t($p['DEPTO']), 'puesto' => self::t($p['PUESTO']), 'registro' => self::t($p['REGPAT']),
                 'sd' => (float) $p['SD'], 'sdi' => (float) $p['SDI'], 'dias' => (float) $p['DIAS'], 'diasCot' => (float) $p['DCOT'], 'faltas' => (float) $p['FALTAS'],
                 'horasExtra' => (float) $p['HEXT'], 'diasIncap' => (float) $p['DINC'], 'diasVac' => (float) $p['DVAC'], 'formaPago' => $p['FPAGO'],
-                'timbrado' => $p['TIMBRADO'] === 'S', 'percepciones' => $tp, 'deducciones' => $tr, 'neto' => $neto,
+                'timbrado' => $p['TIMBRADO'] === 'S', 'cuenta' => self::t($p['CTA']), 'tipoCuenta' => self::t($p['TCTA']),
+                'banco' => self::t($p['GRUPOPE']), 'cheque' => self::t($p['CHEQUE']), 'percepciones' => $tp, 'deducciones' => $tr, 'neto' => $neto,
                 'detPercepciones' => $perc, 'detDeducciones' => $ded);
 
             if (!empty($o['moneda']) && $p['FPAGO'] === 'E') {
@@ -182,6 +188,10 @@ class NominaReportesModel extends CI_Model {
         $ord = isset($o['orden']) ? $o['orden'] : 'numero';
         usort($emps, function ($a, $b) use ($ord) {
             if ($ord === 'nombre') return strcmp($a['nombre'], $b['nombre']);
+            if ($ord === 'cuenta') {   // relación de pagos por cuenta bancaria: banco, cheque/cuenta, número
+                $c = strcmp((string) $a['banco'], (string) $b['banco']); if ($c) return $c;
+                $c = strnatcmp((string) $a['cheque'], (string) $b['cheque']); if ($c) return $c;
+            }
             if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
             return strnatcmp($a['numero'], $b['numero']);
         });
