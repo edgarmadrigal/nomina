@@ -155,16 +155,18 @@ class PermisoModel extends CI_Model {
     /**
      * Empresas restringidas (empresas.restringida = 1, p. ej. IBF) que el usuario NO puede ver: solo
      * las ve quien tiene una opción de menú que la otorga (MenuOpcion.empresaRestringida), aunque sea
-     * administrador.
+     * administrador. empresas.restringidaGrupo = otra empresa cuyo permiso también la otorga
+     * (IBF nueva usa el de IBF LAVANDERIA, 44: quien ve una ve las dos).
      */
     public function empresasOcultas($idUsuario){
         $idUsuario = (int) $idUsuario;
         if (!isset($this->ocultasCache[$idUsuario])) {
+            $grupo = $this->db->field_exists('restringidaGrupo', 'empresas') ? ', e.restringidaGrupo' : '';
             $r = $this->db->query(
                 "SELECT e.id FROM dbo.empresas e
                  WHERE e.restringida = 1
                    AND NOT EXISTS (SELECT 1 FROM dbo.UsuarioPermiso p JOIN dbo.MenuOpcion o ON o.id = p.idOpcion
-                                   WHERE p.idUsuario = ? AND o.activo = 1 AND o.empresaRestringida = e.id)",
+                                   WHERE p.idUsuario = ? AND o.activo = 1 AND o.empresaRestringida IN (e.id$grupo))",
                 array($idUsuario))->result_array();
             $this->ocultasCache[$idUsuario] = array_map('intval', array_column($r, 'id'));
         }

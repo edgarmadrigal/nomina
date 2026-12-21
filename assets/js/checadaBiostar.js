@@ -695,7 +695,10 @@ ModuloChecada = {
     , fnCargarSelect(){
         // Reporte fijo de una empresa (Checadas IBF): solo esa planta, sin poder cambiarla
         if (typeof SOLO_EMPRESA !== 'undefined' && SOLO_EMPRESA) {
-            $('#planta').html('<option value="' + Number(SOLO_EMPRESA.id) + '" selected>' + $('<div>').text(SOLO_EMPRESA.nombre).html() + '</option>').prop('disabled', true);
+            var ops = SOLO_EMPRESA.opciones && SOLO_EMPRESA.opciones.length ? SOLO_EMPRESA.opciones : [SOLO_EMPRESA];
+            $('#planta').html(ops.map(function (o, i) {
+                return '<option value="' + Number(o.id) + '"' + (i === 0 ? ' selected' : '') + '>' + $('<div>').text(o.nombre).html() + '</option>';
+            }).join('')).prop('disabled', ops.length < 2);   // con varias (IBF / IBF LAVANDERIA) se puede elegir
             return;
         }
         var varURL = ModuloChecada.baseurl + "checadasBiostar/consultaPlanta";

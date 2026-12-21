@@ -535,10 +535,15 @@ BEGIN
     -- =========================================================
         EXEC [dbo].[ConsultaAsistenciaExportarTablaTemporal] @NoSemana, @anio, @planta, @Code, @puesto, @NoEmpleado, @tiempoExtra, @diasTiempoExtra;
 
+    -- La empresa del renglón es empresa_id; el nombre solo se sincroniza (si la empresa se renombró).
+    -- Antes era al revés (empresa_id por nombre, en TODA la tabla): al renombrar 44 "IBF" ->
+    -- "IBF LAVANDERIA" y crear la nueva IBF (47), los renglones viejos de lavandería se pasaban a la 47.
     UPDATE a
-    SET a.empresa_id = e.id
+    SET a.nombreEmpresa = e.nombre
     FROM asistenciaBioStar AS a
-    INNER JOIN empresas AS e ON (a.nombreEmpresa = e.nombre);
+    INNER JOIN empresas AS e ON e.id = a.empresa_id
+    WHERE a.NoSemana = @NoSemana AND a.anio = @anio AND a.empresa_id = @planta
+      AND a.nombreEmpresa <> e.nombre;
 
     END TRY
     BEGIN CATCH

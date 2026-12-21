@@ -11,7 +11,9 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  */
 class EmpleadosIBF extends CI_Controller {
 
-    const EMPRESAS = array('IBF' => 'IBF');
+    const EMPRESAS = array('IBF' => 'IBF', 'IBF LAVANDERIA' => 'IBF LAVANDERIA');
+    /** Empresas con relojes propios: no se les pasan checadas de otras plantas al dar de alta. */
+    const SIN_TRAER = array('IBF');
     /** Nombre del catálogo para mostrar. */
     const ETIQUETA = 'IBF';
     /** Al dar de alta, pasar a la empresa las checadas que ese número ya tenía en otras plantas. */
@@ -99,7 +101,7 @@ class EmpleadosIBF extends CI_Controller {
             $datos['empresa_id'] = $emp; $datos['NO_BYTE'] = 0; $datos['ESTATUS'] = 'A';
             $this->db->insert('empleados', $datos);
         }
-        $movidas = static::TRAER_CHECADAS ? $this->traerChecadas($numero, $fecha, $emp) : 0;
+        $movidas = static::TRAER_CHECADAS && !in_array($emps[$emp], static::SIN_TRAER, true) ? $this->traerChecadas($numero, $fecha, $emp) : 0;
         $this->json(array('exito' => true, 'mensaje' => ($id ? 'Se guardaron los cambios de ' : 'Se dio de alta a ') . $datos['NOMBRE_COMPLETO'] . '.'
             . ($movidas ? ' Se pasaron a ' . $emps[$emp] . ' ' . $movidas . ' checada(s) que ya tenía en el reloj; vuelve a Procesar la semana.' : '')));
     }
