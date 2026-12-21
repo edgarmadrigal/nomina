@@ -138,15 +138,26 @@ internal sealed class Sincronizador(string conexion)
     List<Dispositivo> Dispositivos(long? soloDeviceId, bool soloActivos = true)
     {
         using var cn = Abrir();
+        // equipo: el reloj solo se alcanza desde esa máquina (p. ej. EDGAR por la VPN); las demás se lo saltan
+        // al bajar todos. Pidiéndolo por su número se baja igual. ipOrigen: IP local desde la que se sale.
+        bool conEquipo;
+        using (var c0 = new SqlCommand("SELECT CASE WHEN COL_LENGTH('dbo.RelojDispositivo', 'equipo') IS NULL THEN 0 ELSE 1 END", cn))
+            conEquipo = (int)c0.ExecuteScalar()! == 1;
         using var cmd = new SqlCommand(
-            "SELECT deviceId, ISNULL(descripcion,''), ip, puerto, zonaHoraria, ultimoEventoId, sdk, eventoIdBase " +
-            "FROM dbo.RelojDispositivo WHERE (activo = 1 OR @todos = 1) AND (@id IS NULL OR deviceId = @id)", cn);
+            "SELECT deviceId, ISNULL(descripcion,''), ip, puerto, zonaHoraria, ultimoEventoId, sdk, eventoIdBase" +
+            (conEquipo ? ", ipOrigen " : ", CAST(NULL AS VARCHAR(45)) ") +
+            "FROM dbo.RelojDispositivo WHERE (activo = 1 OR @todos = 1) AND (@id IS NULL OR deviceId = @id)" +
+            (conEquipo ? " AND (@id IS NOT NULL OR equipo IS NULL OR equipo = @equipo)" : ""), cn);
         cmd.Parameters.Add("@id", SqlDbType.BigInt).Value = (object?)soloDeviceId ?? DBNull.Value;
         cmd.Parameters.Add("@todos", SqlDbType.Bit).Value = !soloActivos;
+        cmd.Parameters.Add("@equipo", SqlDbType.VarChar, 50).Value = Environment.MachineName;
         var lista = new List<Dispositivo>();
         using var rd = cmd.ExecuteReader();
         while (rd.Read())
+        {
             lista.Add(new(rd.GetInt64(0), rd.GetString(1), rd.GetString(2), rd.GetInt32(3), rd.GetString(4), rd.GetInt64(5), rd.GetString(6), rd.GetInt64(7)));
+            if (!rd.IsDBNull(8)) RelojAnviz.Origenes[rd.GetString(2)] = rd.GetString(8);
+        }
         return lista;
     }
 
@@ -772,8 +783,37 @@ internal sealed class Sincronizador(string conexion)
     {
         var desde = Evento1.FechaDeId(d.UltimoEventoId);
         if (DateTime.UnixEpoch.AddSeconds(desde) > LimiteFuturo()) desde = 0;
-        var eventos = RelojAnviz.LeerEventos(d.Ip, d.Puerto, d.DeviceId).Where(e => e.Fecha >= desde).ToList();
-        return GuardarLocales(d, eventos, e => e.Usuario != 0);
+        // Lectura continua (RelojDispositivo.lecturaContinua = 1, relojes con mucho historial como el W2 de IBF):
+        // el reloj recuerda hasta dónde se leyó aunque se cierre la conexión, así que cada vuelta pide
+        // "continuar" y solo recibe lo nuevo. Una vez al día (primera vuelta después de la 1:00) se lee todo
+        // por si CrossChex o un reinicio movieron esa posición; la PK descarta lo ya guardado.
+        var (continua, ultCompleta) = LecturaContinuaAN(d.DeviceId);
+        bool completa = !continua || ultCompleta == null || (ultCompleta.Value.Date < DateTime.Today && DateTime.Now.Hour >= 1);
+        var eventos = RelojAnviz.LeerEventos(d.Ip, d.Puerto, d.DeviceId, continuar: !completa).Where(e => e.Fecha >= desde).ToList();
+        int guardados = GuardarLocales(d, eventos, e => e.Usuario != 0);
+        if (continua && completa) MarcarLecturaCompletaAN(d.DeviceId);
+        if (continua) Console.WriteLine($"  {(completa ? "lectura completa" : "lectura continua")}: {eventos.Count} registros");
+        return guardados;
+    }
+
+    (bool continua, DateTime? ultimaCompleta) LecturaContinuaAN(long deviceId)
+    {
+        using var cn = Abrir();
+        using var cmd = new SqlCommand(
+            "IF COL_LENGTH('dbo.RelojDispositivo', 'lecturaContinua') IS NOT NULL " +
+            "  EXEC sp_executesql N'SELECT lecturaContinua, ultimaLecturaCompleta FROM dbo.RelojDispositivo WHERE deviceId = @id', N'@id BIGINT', @id = @id", cn);
+        cmd.Parameters.Add("@id", SqlDbType.BigInt).Value = deviceId;
+        using var rd = cmd.ExecuteReader();
+        if (!rd.Read()) return (false, null);
+        return (!rd.IsDBNull(0) && rd.GetBoolean(0), rd.IsDBNull(1) ? null : rd.GetDateTime(1));
+    }
+
+    void MarcarLecturaCompletaAN(long deviceId)
+    {
+        using var cn = Abrir();
+        using var cmd = new SqlCommand("UPDATE dbo.RelojDispositivo SET ultimaLecturaCompleta = GETDATE() WHERE deviceId = @id", cn);
+        cmd.Parameters.Add("@id", SqlDbType.BigInt).Value = deviceId;
+        cmd.ExecuteNonQuery();
     }
 
     /// <summary>ZKTeco: se lee todo el registro del reloj (no se borra) y se guarda desde el segundo de la última descargada.</summary>

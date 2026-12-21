@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Sockets;
 
 namespace RelojSync;
@@ -15,6 +16,12 @@ namespace RelojSync;
 internal static class RelojAnviz
 {
     const int TIMEOUT_CONEXION = 10000;
+
+    /// <summary>
+    /// IP local desde la que se sale hacia un reloj (RelojDispositivo.ipOrigen), p. ej. la de la VPN de EDGAR para
+    /// el reloj de IBF que solo se alcanza por OpenVPN: así no se va por la ruta de Tailscale de la misma red.
+    /// </summary>
+    public static readonly Dictionary<string, string> Origenes = new();
     const int TIMEOUT_LECTURA  = 20000;
     static readonly DateTime EPOCA = new(2000, 1, 2);
 
@@ -39,14 +46,18 @@ internal static class RelojAnviz
         public Conexion(string ip, int puerto, long deviceId)
         {
             _dev = (uint)deviceId;
+            Origenes.TryGetValue(ip, out var origen);
+            TcpClient Nuevo() => string.IsNullOrEmpty(origen) ? new TcpClient() : new TcpClient(new IPEndPoint(IPAddress.Parse(origen), 0));
+            _tcp.Dispose();
+            _tcp = Nuevo();
             // Los relojes de las gasolineras (por Tailscale) solo contestan después de hacerles ping:
             // se "despiertan" antes de conectar y, si aun así no abre, se vuelve a intentar una vez.
-            Despertar(ip);
+            if (origen == null) Despertar(ip);
             if (!_tcp.ConnectAsync(ip, puerto).Wait(TIMEOUT_CONEXION))
             {
                 _tcp.Dispose();
-                _tcp = new TcpClient();
-                Despertar(ip);
+                _tcp = Nuevo();
+                if (origen == null) Despertar(ip);
                 if (!_tcp.ConnectAsync(ip, puerto).Wait(TIMEOUT_CONEXION))
                     throw new InvalidOperationException($"El reloj {ip}:{puerto} no contesta (¿está prendida la PC de la gasolinera?).");
             }
@@ -110,12 +121,15 @@ internal static class RelojAnviz
         return crc;
     }
 
-    /// <summary>Todas las checadas guardadas en el reloj (hora local), sin marcar nada en el reloj.</summary>
-    public static List<Evento1> LeerEventos(string ip, int puerto, long deviceId)
+    /// <summary>
+    /// Checadas guardadas en el reloj (hora local), sin marcar nada en el reloj. continuar = seguir desde
+    /// donde se quedó la última lectura (el reloj guarda esa posición aunque se cierre la conexión).
+    /// </summary>
+    public static List<Evento1> LeerEventos(string ip, int puerto, long deviceId, bool continuar = false)
     {
         using var c = new Conexion(ip, puerto, deviceId);
         var lista = new List<Evento1>();
-        byte modo = 1;   // 1 = desde el principio (todas), 0 = continuar
+        byte modo = continuar ? (byte)0 : (byte)1;   // 1 = desde el principio (todas), 0 = continuar
         for (int paquete = 0; paquete < 20000; paquete++)
         {
             var d = c.Pedir(0x40, [modo, 25]);
