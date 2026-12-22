@@ -102,6 +102,200 @@ class NominaReportesModel extends CI_Model {
         return $d;
     }
 
+    /** Filtro del grupo de empleados (alias p = PAGOS_NOMINA, e = EMPLEADOS). */
+    private static function filtroGrupo(array $o)
+    {
+        $v = isset($o['valor']) ? $o['valor'] : '';
+        switch (isset($o['grupo']) ? $o['grupo'] : 'todos') {
+            case 'empleado':     return ' AND p.EMPLEADO_ID = ' . (int) $v;
+            case 'departamento': return ' AND p.DEPTO_NO_ID = ' . (int) $v;
+            case 'puesto':       return ' AND p.PUESTO_NO_ID = ' . (int) $v;
+            case 'registro':     return ' AND e.REG_PATRONAL_ID = ' . (int) $v;
+            case 'forma':        return " AND p.FORMA_PAGO = '" . (in_array($v, array('E', 'C', 'T'), true) ? $v : 'X') . "'";
+        }
+        return '';
+    }
+
+    /** Valida un período de fechas de pago (AAAA-MM-DD, mismo año); lo voltea si viene al revés. */
+    private static function periodo(&$del, &$al)
+    {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $del) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $al)) throw new Exception('Indica el período (fechas).');
+        if ($del > $al) list($del, $al) = array($al, $del);
+        if (substr($del, 0, 4) !== substr($al, 0, 4)) throw new Exception('El período debe ser del mismo año.');
+    }
+
+    /**
+     * Auxiliares de los empleados (como Microsip): por empleado y concepto, cada pago con fecha dentro del período
+     * (fecha, tipo de nómina, período, unidades e importe) con sus totales; neto = percepciones − deducciones.
+     * @param array $o grupo/valor, orden (numero|nombre|departamento), concepto ("P|clave" / "R|clave" o '' = todos)
+     */
+    public function auxiliares($empresa, $del, $al, array $o)
+    {
+        self::periodo($del, $al);
+        $w = self::filtroGrupo($o);
+        $solo = !empty($o['soloTotales']);
+        // Catálogos aparte y un detalle delgado: un año completo con nombres repetidos rebasa el búfer de sqlsrv
+        $cat = array();
+        foreach ($this->oq($empresa, "SELECT c.CONCEPTO_NO_ID AS ID, TRIM(c.CLAVE) AS CLAVE, c.NOMBRE AS NOMBRE, c.NATURALEZA AS NAT FROM CONCEPTOS_NO c") as $c)
+            $cat[(int) $c['ID']] = array('naturaleza' => $c['NAT'], 'clave' => $c['CLAVE'], 'concepto' => self::t($c['NOMBRE']));
+        $wc = '';
+        if (!empty($o['concepto'])) {   // un concepto: "P|clave" / "R|clave"
+            $ids = array();
+            foreach ($cat as $id => $c) if ($c['naturaleza'] . '|' . $c['clave'] === $o['concepto']) $ids[] = $id;
+            $wc = ' AND d.CONCEPTO_NO_ID IN (' . ($ids ? implode(',', $ids) : '0') . ')';
+        }
+        $desde = "FROM PAGOS_NOMINA_DET d JOIN PAGOS_NOMINA p ON p.PAGO_NOMINA_ID = d.PAGO_NOMINA_ID JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID " .
+            "WHERE p.FECHA BETWEEN '$del' AND '$al' AND d.IMPORTE <> 0$w$wc";
+
+        $emps = array(); $conceptos = array(); $totPagos = 0;
+        foreach ($this->oq($empresa, "SELECT p.EMPLEADO_ID AS EID, COUNT(DISTINCT p.PAGO_NOMINA_ID) AS N $desde GROUP BY p.EMPLEADO_ID") as $r) {
+            $emps[(int) $r['EID']] = array('numero' => '', 'nombre' => '', 'rfc' => '', 'departamento' => '', 'pagos' => (int) $r['N'],
+                'percepciones' => 0, 'deducciones' => 0, 'neto' => 0, 'conceptos' => array());
+            $totPagos += (int) $r['N'];
+        }
+        if ($emps) {
+            foreach ($this->oq($empresa, "SELECT e.EMPLEADO_ID AS EID, TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.RFC AS RFC, dp.NOMBRE AS DEPTO " .
+                     "FROM EMPLEADOS e LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID WHERE EXISTS (SELECT 1 FROM PAGOS_NOMINA p " .
+                     "WHERE p.EMPLEADO_ID = e.EMPLEADO_ID AND p.FECHA BETWEEN '$del' AND '$al')") as $r) {
+                $id = (int) $r['EID'];
+                if (!isset($emps[$id])) continue;
+                $emps[$id]['numero'] = $r['NUMERO']; $emps[$id]['nombre'] = self::t($r['NOMBRE']);
+                $emps[$id]['rfc'] = self::t($r['RFC']); $emps[$id]['departamento'] = self::t($r['DEPTO']);
+            }
+            if ($solo) {
+                $det = $this->oq($empresa, "SELECT p.EMPLEADO_ID AS EID, d.CONCEPTO_NO_ID AS CID, SUM(d.UNIDADES) AS UNI, SUM(d.IMPORTE) AS IMP $desde " .
+                    "GROUP BY p.EMPLEADO_ID, d.CONCEPTO_NO_ID");
+                $cab = array();
+            } else {
+                $n = $this->oq($empresa, "SELECT COUNT(*) AS N $desde");
+                if ((int) $n[0]['N'] > 60000) throw new Exception('Son ' . number_format((int) $n[0]['N']) . ' movimientos: marca "Sólo totales" o acorta el período, o elige un concepto o un grupo de empleados.');
+                $cab = array();
+                foreach ($this->oq($empresa, "SELECT p.PAGO_NOMINA_ID AS PID, p.FECHA AS F, p.TIPO_NOM AS TN, n.FECHA_INICIAL AS FI, n.FECHA_FINAL AS FF " .
+                         "FROM PAGOS_NOMINA p JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID LEFT JOIN NOMINAS n ON n.NOMINA_ID = p.NOMINA_ID " .
+                         "WHERE p.FECHA BETWEEN '$del' AND '$al'$w") as $r)
+                    $cab[(int) $r['PID']] = array('fecha' => self::f($r['F']), 'tipo' => $r['TN'], 'del' => self::f($r['FI']), 'al' => self::f($r['FF']));
+                $det = $this->oq($empresa, "SELECT p.EMPLEADO_ID AS EID, d.PAGO_NOMINA_ID AS PID, d.CONCEPTO_NO_ID AS CID, d.UNIDADES AS UNI, d.IMPORTE AS IMP $desde");
+            }
+        } else $det = array();
+
+        foreach ($det as $r) {
+            $id = (int) $r['EID']; $cid = (int) $r['CID'];
+            if (!isset($emps[$id], $cat[$cid])) continue;
+            $c0 = $cat[$cid]; $k = $c0['naturaleza'] . '|' . $c0['clave'];
+            $x = &$emps[$id];
+            if (!isset($x['conceptos'][$k])) $x['conceptos'][$k] = $c0 + array('unidades' => 0, 'importe' => 0, 'movimientos' => array());
+            $imp = round((float) $r['IMP'], 2);
+            if (!$solo) {
+                $cb = isset($cab[(int) $r['PID']]) ? $cab[(int) $r['PID']] : array('fecha' => '', 'tipo' => '', 'del' => '', 'al' => '');
+                $x['conceptos'][$k]['movimientos'][] = $cb + array('unidades' => (float) $r['UNI'], 'importe' => $imp);
+            }
+            $x['conceptos'][$k]['unidades'] += (float) $r['UNI'];
+            $x['conceptos'][$k]['importe'] += $imp;
+            if ($c0['naturaleza'] === 'P') $x['percepciones'] += $imp; else $x['deducciones'] += $imp;
+            unset($x);
+            if (!isset($conceptos[$k])) $conceptos[$k] = $c0 + array('empleados' => array(), 'unidades' => 0, 'importe' => 0);
+            $conceptos[$k]['empleados'][$id] = 1; $conceptos[$k]['unidades'] += (float) $r['UNI']; $conceptos[$k]['importe'] += $imp;
+        }
+        unset($det, $cab);
+        $ordC = function ($a, $b) { return $a['naturaleza'] === $b['naturaleza'] ? strnatcmp($a['clave'], $b['clave']) : ($a['naturaleza'] === 'P' ? -1 : 1); };
+        $porFecha = function ($a, $b) { return strcmp($a['fecha'], $b['fecha']); };
+        $tot = array('empleados' => 0, 'pagos' => $totPagos, 'percepciones' => 0, 'deducciones' => 0, 'neto' => 0);
+        foreach ($emps as &$x) {
+            foreach ($x['conceptos'] as &$c) { usort($c['movimientos'], $porFecha); $c['importe'] = round($c['importe'], 2); }
+            unset($c);
+            uasort($x['conceptos'], $ordC);
+            $x['conceptos'] = array_values($x['conceptos']);
+            $x['percepciones'] = round($x['percepciones'], 2); $x['deducciones'] = round($x['deducciones'], 2);
+            $x['neto'] = round($x['percepciones'] - $x['deducciones'], 2);
+            $tot['empleados']++; $tot['percepciones'] += $x['percepciones']; $tot['deducciones'] += $x['deducciones'];
+        }
+        unset($x);
+        $tot['percepciones'] = round($tot['percepciones'], 2); $tot['deducciones'] = round($tot['deducciones'], 2);
+        $tot['neto'] = round($tot['percepciones'] - $tot['deducciones'], 2);
+        foreach ($conceptos as &$c) { $c['empleados'] = count($c['empleados']); $c['importe'] = round($c['importe'], 2); }
+        unset($c);
+        uasort($conceptos, $ordC);
+
+        $emps = array_values($emps);
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($emps, function ($a, $b) use ($ord) {
+            if ($ord === 'nombre') return strcmp($a['nombre'], $b['nombre']);
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            return strnatcmp($a['numero'], $b['numero']);
+        });
+        return array('nomina' => array('id' => 0, 'pago' => $al, 'del' => $del, 'al' => $al, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'periodo' => array('del' => $del, 'al' => $al), 'empleados' => $emps, 'totales' => $tot, 'conceptos' => array_values($conceptos));
+    }
+
+    /**
+     * Impuestos de nómina / Subsidio para el empleo (como Microsip): por empleado, de los pagos con fecha dentro del período
+     * (mismo año). ISR retenido = conceptos con ID_INTERNO 8; SUBEM entregado = ID_INTERNO 7; SUBEM aplicado = PAGOS_NOMINA.CAS_APLICADO;
+     * impuesto estatal = PAGOS_NOMINA.BASE_IMPTO_ESTATAL (percepciones con INTEG_IMPTO_ESTATAL) × la tasa del tipo de ISN del registro
+     * patronal (o la de las preferencias). No entran los empleados con "no aplicar impuestos" (DESHAB_IMPTOS).
+     */
+    public function impuestos($empresa, $del, $al, array $o)
+    {
+        self::periodo($del, $al);
+        $w = self::filtroGrupo($o);
+        $sub = function ($cond) { return "(SELECT COALESCE(SUM(d.IMPORTE), 0) FROM PAGOS_NOMINA_DET d JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = d.CONCEPTO_NO_ID " .
+            "WHERE d.PAGO_NOMINA_ID = p.PAGO_NOMINA_ID AND $cond)"; };
+        $pagos = $this->oq($empresa,
+            "SELECT p.EMPLEADO_ID AS EID, TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.RFC AS RFC, dp.NOMBRE AS DEPTO, " .
+            "TRIM(r.NUM_REG_PATRONAL) AS REGPAT, t.PCTJE_IMPUESTO AS PCT, t.TIPO_CALC AS TCALC, p.TIPO_NOM AS TN, p.APLICADO AS APL, " .
+            "p.TOTAL_PERCEP AS TP, p.TOTAL_PERCEP_GRAV AS TG, p.BASE_IMPTO_ESTATAL AS BIE, p.CAS_APLICADO AS CAS, " .
+            $sub("c.ID_INTERNO = '8'") . " AS ISR, " . $sub("c.ID_INTERNO = '7'") . " AS SUBE " .
+            "FROM PAGOS_NOMINA p JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID " .
+            "LEFT JOIN REG_PATRONALES r ON r.REG_PATRONAL_ID = e.REG_PATRONAL_ID LEFT JOIN TIPOS_ISN t ON t.TIPO_ISN_ID = r.TIPO_ISN_ID " .
+            "WHERE p.FECHA BETWEEN '$del' AND '$al' AND COALESCE(e.DESHAB_IMPTOS, 'N') <> 'S'$w");
+        // Tasa de las preferencias de la empresa si el registro patronal no tiene tipo de ISN
+        $pctPref = 0;
+        foreach ($this->oq($empresa, "SELECT CAST(r.VALOR AS VARCHAR(40)) AS V FROM REGISTRY r WHERE r.NOMBRE = 'PCTJE_IMPTO_ESTATAL_NO'") as $x) $pctPref = (float) $x['V'];
+
+        $emps = array(); $noAplicados = 0;
+        foreach ($pagos as $p) {
+            $id = (int) $p['EID'];
+            $pct = $p['PCT'] !== null ? ((self::t($p['TCALC']) ?: 'P') === 'P' ? (float) $p['PCT'] : 0) : $pctPref;
+            if (!isset($emps[$id])) $emps[$id] = array('numero' => $p['NUMERO'], 'nombre' => self::t($p['NOMBRE']), 'rfc' => self::t($p['RFC']),
+                'departamento' => self::t($p['DEPTO']), 'registro' => self::t($p['REGPAT']), 'pct' => $pct, 'pagos' => 0,
+                'percepciones' => 0, 'gravable' => 0, 'isr' => 0, 'subeAplicado' => 0, 'subeEntregado' => 0, 'baseEstatal' => 0);
+            $x = &$emps[$id];
+            $x['pagos']++;
+            $x['percepciones'] += (float) $p['TP']; $x['gravable'] += (float) $p['TG']; $x['isr'] += (float) $p['ISR'];
+            $x['subeAplicado'] += (float) $p['CAS']; $x['subeEntregado'] += (float) $p['SUBE']; $x['baseEstatal'] += (float) $p['BIE'];
+            unset($x);
+            if ($p['APL'] !== 'S') $noAplicados++;
+        }
+        $tot = array('empleados' => 0, 'pagos' => 0, 'percepciones' => 0, 'gravable' => 0, 'isr' => 0, 'subeAplicado' => 0, 'subeEntregado' => 0,
+            'baseEstatal' => 0, 'estatal' => 0);
+        $porRegistro = array();
+        foreach ($emps as &$x) {
+            foreach (array('percepciones', 'gravable', 'isr', 'subeAplicado', 'subeEntregado', 'baseEstatal') as $k) $x[$k] = round($x[$k], 2);
+            $x['estatal'] = round($x['baseEstatal'] * $x['pct'] / 100, 2);
+            $tot['empleados']++;
+            foreach (array('pagos', 'percepciones', 'gravable', 'isr', 'subeAplicado', 'subeEntregado', 'baseEstatal') as $k) $tot[$k] += $x[$k];
+            $rk = (string) $x['registro'];
+            if (!isset($porRegistro[$rk])) $porRegistro[$rk] = array('registro' => $rk, 'pct' => $x['pct'], 'empleados' => 0, 'base' => 0, 'impuesto' => 0);
+            $porRegistro[$rk]['empleados']++; $porRegistro[$rk]['base'] += $x['baseEstatal'];
+        }
+        unset($x);
+        // El impuesto estatal se declara por registro patronal: tasa × base total (no la suma de los redondeos por empleado)
+        foreach ($porRegistro as &$r) { $r['base'] = round($r['base'], 2); $r['impuesto'] = round($r['base'] * $r['pct'] / 100, 2); $tot['estatal'] += $r['impuesto']; }
+        unset($r);
+        foreach ($tot as $k => $v) if (!in_array($k, array('empleados', 'pagos'), true)) $tot[$k] = round($v, 2);
+
+        $emps = array_values($emps);
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($emps, function ($a, $b) use ($ord) {
+            if ($ord === 'nombre') return strcmp($a['nombre'], $b['nombre']);
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            return strnatcmp($a['numero'], $b['numero']);
+        });
+        ksort($porRegistro);
+        return array('nomina' => array('id' => 0, 'pago' => $al, 'del' => $del, 'al' => $al, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'periodo' => array('del' => $del, 'al' => $al), 'empleados' => $emps, 'totales' => $tot,
+            'porRegistro' => array_values($porRegistro), 'noAplicados' => $noAplicados);
+    }
+
     /**
      * Listado de la nómina (Reportes > Reportes de la nómina > Listado de la nómina de Microsip).
      * @param array $o grupo (todos|empleado|departamento|puesto|registro|forma), valor, orden (numero|nombre|departamento),
@@ -117,16 +311,7 @@ class NominaReportesModel extends CI_Model {
         $nomina = array('id' => $nominaId, 'pago' => self::f($n['FP']), 'del' => self::f($n['FI']), 'al' => self::f($n['FF']), 'tipo' => $n['TN'],
             'dias' => (float) $n['DP'], 'frecuencia' => self::t($n['FREC']));
 
-        // Filtro del grupo de empleados
-        $w = '';
-        $v = isset($o['valor']) ? $o['valor'] : '';
-        switch (isset($o['grupo']) ? $o['grupo'] : 'todos') {
-            case 'empleado':     $w = ' AND p.EMPLEADO_ID = ' . (int) $v; break;
-            case 'departamento': $w = ' AND p.DEPTO_NO_ID = ' . (int) $v; break;
-            case 'puesto':       $w = ' AND p.PUESTO_NO_ID = ' . (int) $v; break;
-            case 'registro':     $w = ' AND e.REG_PATRONAL_ID = ' . (int) $v; break;
-            case 'forma':        $w = " AND p.FORMA_PAGO = '" . (in_array($v, array('E', 'C', 'T'), true) ? $v : 'X') . "'"; break;
-        }
+        $w = self::filtroGrupo($o);
         $pagos = $this->oq($empresa,
             "SELECT p.PAGO_NOMINA_ID AS ID, TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.RFC AS RFC, e.REG_IMSS AS IMSS, e.CURP AS CURP, " .
             "d.NOMBRE AS DEPTO, pu.NOMBRE AS PUESTO, TRIM(r.NUM_REG_PATRONAL) AS REGPAT, r.PRIMA_RIESGO AS PRIMA, e.SALARIO_DIARIO AS SD, e.PCTJE_INTEG AS PI, " .

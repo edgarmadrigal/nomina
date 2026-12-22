@@ -162,7 +162,9 @@ $(function () {
 
     /* ---------- reportes (Datos para la impresión) ---------- */
     var repOpc = {}, REPORTES = { listado: 'Listado de la nómina', tabular: 'Listado de la nómina tabular', moneda: 'Desglose de moneda',
-        pagos: 'Relación de pagos de nómina', relaciones: 'Relaciones de la nómina', aguinaldo: 'Determinación de los días de aguinaldo' };
+        pagos: 'Relación de pagos de nómina', relaciones: 'Relaciones de la nómina', aguinaldo: 'Determinación de los días de aguinaldo',
+        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados' };
+    var POR_PERIODO = { impuestos: 1, subsidio: 1, auxiliares: 1 };   // por rango de fechas de pago, no por una nómina
     var TIPO_REPORTE = { aguinaldo: 'A' };   // reportes que solo aplican a un tipo de nómina (como Microsip)
     var TIPO_NOM = ETIQ.tiponom;
     function llenarValor() {
@@ -187,13 +189,20 @@ $(function () {
             }).join(''));
             // Como Microsip: la nómina seleccionada en la carpeta de aperturas
             if (actual === 'aperturas' && sel >= 0 && vista[sel] && $('#msRepNomina option[value="' + vista[sel].ID + '"]').length) $('#msRepNomina').val(vista[sel].ID);
-            var tab = clave === 'tabular';
+            var tab = clave === 'tabular', per = !!POR_PERIODO[clave];
+            $('#msRepNomFs').toggleClass('ms-oculto', per); $('#msRepNomina').prop('disabled', per);
+            $('#msRepPeriodo').toggleClass('ms-oculto', !per); $('#msRepDel, #msRepAl').prop('disabled', !per);
+            if (per && !$('#msRepDel').val()) {   // como Microsip: el mes de la nómina más reciente
+                var f0 = String(noms[0].pago).substr(0, 10), y = +f0.substr(0, 4), mo = +f0.substr(5, 2);
+                var ult = new Date(y, mo, 0).getDate();
+                $('#msRepDel').val(f0.substr(0, 8) + '01'); $('#msRepAl').val(f0.substr(0, 8) + (ult < 10 ? '0' : '') + ult);
+            }
             // Cada reporte muestra solo sus opciones (data-rep = reportes que la usan)
             $('#msRepOpciones [data-rep]').each(function () { $(this).toggleClass('ms-oculto', (' ' + $(this).data('rep') + ' ').indexOf(' ' + clave + ' ') < 0); });
             $('#msRepOpciones').toggleClass('ms-oculto', tab);
             $('#msRepOrden option[value="cuenta"]').prop('disabled', clave !== 'pagos').toggle(clave === 'pagos');
             if (clave !== 'pagos' && $('#msRepOrden').val() === 'cuenta') $('#msRepOrden').val('numero');
-            $('#msRepPagNueva').text(clave === 'relaciones' ? 'Página nueva por concepto' : (clave === 'listado' ? 'Página nueva' : 'Página nueva por grupo'));
+            $('#msRepPagNueva').text(clave === 'relaciones' ? 'Página nueva por concepto' : (clave === 'listado' ? 'Página nueva' : (clave === 'auxiliares' ? 'Página nueva por empleado' : 'Página nueva por grupo')));
             $('#msRepConcepto').html((o.conceptos || []).map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.nombre) + '</option>'; }).join(''));
             $('#msRepVer').html(tab ? '<i class="fa fa-file-excel-o"></i> Generar Excel' : '<i class="fa fa-eye"></i> Vista previa');
             llenarValor();
@@ -213,6 +222,11 @@ $(function () {
     $('#msReporte input[name="unConcepto"]').on('change', function () { $('#msRepConcepto').prop('disabled', !this.checked); });
     $('#msRepAgrupa').on('focus click', function () { $('input[name="grupo"][value="agrupados"]').prop('checked', true); llenarValor(); });
     $('#msRepForm').on('submit', function () {
+        if (!$('#msRepPeriodo').hasClass('ms-oculto')) {
+            var d1 = $('#msRepDel').val(), d2 = $('#msRepAl').val();
+            if (!d1 || !d2) { aviso('Período', 'Indica las dos fechas del período.', 'info'); return false; }
+            if (d1.substr(0, 4) !== d2.substr(0, 4)) { aviso('Período', 'El período debe ser del mismo año.', 'info'); return false; }
+        }
         var radio = $('input[name="grupo"]:checked'), g = radio.val(), txt = '';
         if (g === 'agrupados') { radio.val($('#msRepAgrupa').val()); txt = $('#msRepAgrupa option:selected').text().replace(/^Un[a]? /, '') + ': '; }
         if (g !== 'todos') txt += $('#msRepValor option:selected').text();

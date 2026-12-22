@@ -5,6 +5,9 @@
  *   pagos      = Relación de pagos de nómina (neto por empleado, forma de pago, banco/cuenta/cheque, firma)
  *   relaciones = Relaciones de la nómina (por concepto: empleados con unidades e importe)
  *   aguinaldo  = Determinación de los días de aguinaldo (NominaReportesModel::determinacionAguinaldo)
+ *   impuestos  = Impuestos de nómina: ISR retenido, SUBEM entregado e impuesto estatal por período (NominaReportesModel::impuestos)
+ *   subsidio   = Subsidio para el empleo aplicado y entregado por período (NominaReportesModel::impuestos)
+ *   auxiliares = Auxiliares de los empleados: por empleado y concepto, cada pago del período (NominaReportesModel::auxiliares)
  */
 $m = function ($v) { return $v === null || $v === '' ? '' : number_format((float) $v, 2); };
 $u = function ($v) { return (float) $v == 0 ? '' : rtrim(rtrim(number_format((float) $v, 2), '0'), '.'); };
@@ -13,7 +16,8 @@ $h = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); 
 $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
 $formas = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
 $titulos = array('moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
-    'aguinaldo' => 'Determinación de los días de aguinaldo');
+    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados');
+$porPeriodo = isset($periodo);
 $o = $opciones; $n = $nomina; $titulo = $titulos[$reporte];
 $porDepto = $o['orden'] === 'departamento';
 $denoms = NominaReportesModel::$denominaciones;
@@ -61,10 +65,11 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     <div class="enc">
         <div><div class="emp"><?php echo $h($empresa); ?></div>
             <div class="tit"><?php echo $h($titulo); ?></div>
-            <div>Nómina <?php echo $h(isset($tipos[$n['tipo']]) ? $tipos[$n['tipo']] : $n['tipo']); ?> <?php echo $h($n['frecuencia']); ?>
-                <?php if ($n['del']) { ?>del <?php echo $fe($n['del']); ?> al <?php echo $fe($n['al']); ?><?php } ?></div>
+            <?php if ($porPeriodo) { ?><div>Período del <?php echo $fe($periodo['del']); ?> al <?php echo $fe($periodo['al']); ?> (fecha de pago)</div>
+            <?php } else { ?><div>Nómina <?php echo $h(isset($tipos[$n['tipo']]) ? $tipos[$n['tipo']] : $n['tipo']); ?> <?php echo $h($n['frecuencia']); ?>
+                <?php if ($n['del']) { ?>del <?php echo $fe($n['del']); ?> al <?php echo $fe($n['al']); ?><?php } ?></div><?php } ?>
             <?php if ($grupoTexto) { ?><div><?php echo $h($grupoTexto); ?></div><?php } ?></div>
-        <div style="text-align:right">Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
+        <div style="text-align:right"><?php if (!$porPeriodo) { ?>Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br><?php } ?>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
     </div>
 
 <?php /* =================== DESGLOSE DE MONEDA =================== */ if ($reporte === 'moneda') {
@@ -240,6 +245,108 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     <div class="nota">Días a pagar = días por año (tabla de antigüedades del empleado) × (días del período − no computables) ÷ 365. El período va del 1 de enero
         (o de la fecha de ingreso) al 31 de diciembre; los días a pagar y los importes son los que calculó Microsip y los no computables (faltas e
         incapacidades que descuentan) se deducen de ellos.</div>
+<?php } ?>
+<?php
+/* =================== IMPUESTOS DE NÓMINA / SUBSIDIO PARA EL EMPLEO =================== */ if ($reporte === 'impuestos' || $reporte === 'subsidio') {
+    $T = $totales; $esSub = $reporte === 'subsidio';
+    $cols = $esSub
+        ? array('gravable' => 'Percepciones gravables', 'isr' => 'ISR retenido', 'subeAplicado' => 'SUBEM aplicado', 'subeEntregado' => 'SUBEM entregado')
+        : array('gravable' => 'Percepciones gravables', 'isr' => 'ISR retenido', 'subeEntregado' => 'SUBEM entregado', 'baseEstatal' => 'Base impuesto estatal', 'estatal' => 'Impuesto estatal');
+    $cab = '<thead><tr><th style="width:60px">Número</th><th>Nombre</th><th>RFC</th><th class="n">Pagos</th>';
+    foreach ($cols as $t) $cab .= '<th class="n">' . $t . '</th>';
+    $cab .= '</tr></thead>';
+    $sumG = function ($lista) use ($cols) { $t = array('n' => 0, 'pagos' => 0); foreach ($cols as $k => $x) $t[$k] = 0;
+        foreach ($lista as $e) { $t['n']++; $t['pagos'] += $e['pagos']; foreach ($cols as $k => $x) $t[$k] += $e[$k]; } return $t; };
+    $filaT = function ($txt, $t) use ($cols, $m) {
+        $r = '<tr class="tot"><td></td><td colspan="2">' . $txt . ' (' . $t['n'] . ' empleados)</td><td class="n">' . (int) $t['pagos'] . '</td>';
+        foreach ($cols as $k => $x) $r .= '<td class="n">' . $m($t[$k]) . '</td>';
+        return $r . '</tr>';
+    };
+    if (!$empleados) { ?><div class="nota" style="color:#a00">No hay pagos<?php echo $esSub ? ' con subsidio para el empleo' : ''; ?> en el período.</div><?php }
+    elseif (!$o['soloTotales']) { $primero = true;
+        foreach ($grupos as $g => $lista) { ?>
+    <?php if ($clave) { ?><div class="grupo<?php echo !$primero && $o['paginaNueva'] ? ' salto' : ''; ?>"><?php echo $etiqCorte . ': ' . $h($g ?: 'Sin ' . strtolower($etiqCorte)); ?></div><?php } ?>
+    <table class="chica"><?php echo $cab; ?>
+        <?php foreach ($lista as $e) { ?>
+        <tr><td><?php echo $h($e['numero']); ?></td><td><?php echo $h($e['nombre']); ?></td><td><?php echo $h($e['rfc']); ?></td><td class="n"><?php echo (int) $e['pagos']; ?></td>
+            <?php foreach ($cols as $k => $x) { ?><td class="n"><?php echo $m($e[$k]); ?></td><?php } ?></tr>
+        <?php } ?>
+        <?php if ($clave) echo $filaT('Total ' . $h($g ?: 'sin ' . strtolower($etiqCorte)), $sumG($lista)); ?>
+        <?php if (!$clave) echo $filaT('Total', $sumG($lista)); ?>
+    </table>
+    <?php $primero = false; } } ?>
+    <div class="sec<?php echo !$o['soloTotales'] && $o['paginaNueva'] ? ' salto' : ''; ?>">Totales del período</div>
+    <table style="width:auto">
+        <tr><td>Empleados</td><td class="n"><b><?php echo count($empleados); ?></b></td></tr>
+        <?php if ($esSub) { $sa = 0; $se = 0; foreach ($empleados as $e) { $sa += $e['subeAplicado']; $se += $e['subeEntregado']; } ?>
+        <tr><td>Subsidio para el empleo aplicado</td><td class="n"><?php echo $m($sa); ?></td></tr>
+        <tr class="tot"><td>Subsidio para el empleo entregado</td><td class="n"><?php echo $m($se); ?></td></tr>
+        <?php } else { ?>
+        <tr><td>Percepciones</td><td class="n"><?php echo $m($T['percepciones']); ?></td></tr>
+        <tr><td>&nbsp;&nbsp;Gravables</td><td class="n"><?php echo $m($T['gravable']); ?></td></tr>
+        <tr><td>ISR retenido</td><td class="n"><?php echo $m($T['isr']); ?></td></tr>
+        <tr><td>Subsidio para el empleo entregado</td><td class="n"><?php echo $m($T['subeEntregado']); ?></td></tr>
+        <tr><td>(Subsidio para el empleo aplicado)</td><td class="n"><?php echo $m($T['subeAplicado']); ?></td></tr>
+        <tr class="tot"><td>ISR a enterar (retenido − SUBEM entregado)</td><td class="n"><?php echo $m($T['isr'] - $T['subeEntregado']); ?></td></tr>
+        <?php } ?>
+    </table>
+    <?php if (!$esSub) { ?>
+    <div class="sec">Impuesto estatal sobre nóminas por registro patronal</div>
+    <table style="width:auto">
+        <thead><tr><th>Registro patronal</th><th class="n">Empleados</th><th class="n">Base</th><th class="n">Tasa</th><th class="n">Impuesto</th></tr></thead>
+        <?php foreach ($porRegistro as $r) { ?>
+        <tr><td><?php echo $h($r['registro'] ?: 'Sin registro'); ?></td><td class="n"><?php echo (int) $r['empleados']; ?></td><td class="n"><?php echo $m($r['base']); ?></td>
+            <td class="n"><?php echo rtrim(rtrim(number_format($r['pct'], 4), '0'), '.'); ?>%</td><td class="n"><?php echo $m($r['impuesto']); ?></td></tr>
+        <?php } ?>
+        <tr class="tot"><td>Total</td><td></td><td class="n"><?php echo $m($T['baseEstatal']); ?></td><td></td><td class="n"><?php echo $m($T['estatal']); ?></td></tr>
+    </table>
+    <?php } ?>
+    <div class="nota">Pagos con fecha de pago dentro del período, de todas las nóminas calculadas en Microsip<?php echo $noAplicados ? ' (' . (int) $noAplicados . ' pagos de nóminas que aún no están aplicadas)' : ''; ?>.
+        No entran los empleados marcados para no aplicarles impuestos.
+        <?php if (!$esSub) { ?>La base del impuesto estatal son las percepciones de los conceptos que integran el impuesto estatal; el impuesto se calcula por
+        registro patronal con la tasa de su tipo de ISN (o la de las preferencias de la empresa); en el renglón de cada empleado es solo informativo.<?php } ?></div>
+<?php } ?>
+<?php
+/* =================== AUXILIARES DE LOS EMPLEADOS =================== */ if ($reporte === 'auxiliares') {
+    $T = $totales; $primero = true; $deptoAnt = null;
+    $per = function ($mv) use ($fe) { return $mv['del'] ? $fe($mv['del']) . ' – ' . $fe($mv['al']) : ''; };
+    if (!$empleados) { ?><div class="nota" style="color:#a00">No hay pagos<?php echo $o['concepto'] !== '' ? ' con ese concepto' : ''; ?> en el período.</div><?php }
+    foreach ($empleados as $e) {
+        if ($porDepto && $e['departamento'] !== $deptoAnt) { ?>
+    <div class="grupo<?php echo !$primero && $o['paginaNueva'] ? ' salto' : ''; ?>">Departamento: <?php echo $h($e['departamento'] ?: 'Sin departamento'); ?></div>
+        <?php $deptoAnt = $e['departamento']; } ?>
+    <div class="sec<?php echo !$primero && $o['paginaNueva'] && !$porDepto ? ' salto' : ''; ?>" style="margin-top:10px"><?php echo $h($e['numero'] . '  ' . $e['nombre']); ?>
+        <span style="font-weight:normal">&nbsp; RFC <?php echo $h($e['rfc']); ?><?php echo !$porDepto && $e['departamento'] ? ' &nbsp; ' . $h($e['departamento']) : ''; ?> &nbsp; (<?php echo (int) $e['pagos']; ?> pagos)</span></div>
+    <table class="chica">
+        <thead><tr><th style="width:300px">Concepto</th><?php if (!$o['soloTotales']) { ?><th>Fecha de pago</th><th>Nómina</th><th>Período</th><?php } ?><th class="n">Unidades</th><th class="n">Importe</th></tr></thead>
+        <?php foreach ($e['conceptos'] as $c) { $nomC = $c['clave'] . ' ' . $c['concepto'] . ($c['naturaleza'] === 'P' ? '' : ' (ded.)');
+            if ($o['soloTotales']) { ?>
+        <tr><td><?php echo $h($nomC); ?></td><td class="n"><?php echo $u($c['unidades']); ?></td><td class="n"><?php echo $m($c['importe']); ?></td></tr>
+            <?php continue; }
+            $i = 0; foreach ($c['movimientos'] as $mv) { ?>
+        <tr><td><?php echo $i++ ? '' : $h($nomC); ?></td><td><?php echo $fe($mv['fecha']); ?></td><td><?php echo $h(isset($tipos[$mv['tipo']]) ? $tipos[$mv['tipo']] : $mv['tipo']); ?></td>
+            <td><?php echo $per($mv); ?></td><td class="n"><?php echo $u($mv['unidades']); ?></td><td class="n"><?php echo $m($mv['importe']); ?></td></tr>
+            <?php } if (count($c['movimientos']) > 1) { ?>
+        <tr><td></td><td colspan="3" style="font-style:italic">Total del concepto</td><td class="n" style="border-top:1px solid #999"><?php echo $u($c['unidades']); ?></td><td class="n" style="border-top:1px solid #999"><?php echo $m($c['importe']); ?></td></tr>
+        <?php } } $cs = $o['soloTotales'] ? 1 : 4; ?>
+        <tr class="tot"><td colspan="<?php echo $cs; ?>">Percepciones <?php echo $m($e['percepciones']); ?> &nbsp; − &nbsp; Deducciones <?php echo $m($e['deducciones']); ?></td>
+            <td class="n">Neto</td><td class="n"><?php echo $m($e['neto']); ?></td></tr>
+    </table>
+    <?php $primero = false; }
+    if ($empleados) { ?>
+    <div class="sec<?php echo $o['paginaNueva'] ? ' salto' : ''; ?>">Totales del período por concepto</div>
+    <table class="chica" style="width:auto">
+        <thead><tr><th>Concepto</th><th class="n">Empleados</th><th class="n">Unidades</th><th class="n">Importe</th></tr></thead>
+        <?php foreach (array('P' => 'Percepciones', 'R' => 'Deducciones') as $nat => $tn) { $hay = false;
+            foreach ($conceptos as $c) { if ($c['naturaleza'] !== $nat) continue; $hay = true; ?>
+        <tr><td><?php echo $h($c['clave'] . ' ' . $c['concepto']); ?></td><td class="n"><?php echo (int) $c['empleados']; ?></td><td class="n"><?php echo $u($c['unidades']); ?></td><td class="n"><?php echo $m($c['importe']); ?></td></tr>
+            <?php } if ($hay) { ?>
+        <tr class="tot"><td colspan="3">Total <?php echo strtolower($tn); ?></td><td class="n"><?php echo $m($T[$nat === 'P' ? 'percepciones' : 'deducciones']); ?></td></tr>
+        <?php } } ?>
+        <tr class="tot"><td colspan="3">Neto (<?php echo (int) $T['empleados']; ?> empleados, <?php echo (int) $T['pagos']; ?> pagos)</td><td class="n"><?php echo $m($T['neto']); ?></td></tr>
+    </table>
+    <?php } ?>
+    <div class="nota">Pagos con fecha de pago dentro del período, de todas las nóminas calculadas en Microsip (ordinarias, aguinaldo, liquidaciones, PTU…).</div>
 <?php } ?>
 </div>
 </body></html>
