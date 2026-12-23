@@ -228,6 +228,92 @@ class NominaReportesModel extends CI_Model {
     }
 
     /**
+     * Ahorro de los empleados (como Microsip): estado de cuenta por empleado y concepto de ahorro (CONCEPTOS_NO.TIPO = 'A').
+     * Saldo anterior = todo lo anterior al período (+ saldos iniciales "S" hasta el final del período); aportación del
+     * empleado = importe de la deducción, de la empresa = IMPORTE_AHORRO_EMPRESA (solo pagos aplicados); retiros =
+     * MOVTOS_AHORRO_EMP tipo "R" (liquidaciones). Salen quienes tienen movimientos en el período o saldo distinto de cero.
+     * El grupo se toma del empleado (departamento, puesto, registro y forma de pago actuales).
+     */
+    public function ahorro($empresa, $del, $al, array $o)
+    {
+        self::periodo($del, $al);
+        $we = str_replace('p.', 'e.', self::filtroGrupo($o));
+        if (!empty($o['concepto']) && preg_match('/^([PR])\|(.{1,20})$/', $o['concepto'], $mc))
+            $we .= " AND c.NATURALEZA = '{$mc[1]}' AND TRIM(c.CLAVE) = '" . str_replace("'", "''", $mc[2]) . "'";
+        $aport = $this->oq($empresa,
+            "SELECT d.EMPLEADO_ID AS EID, d.CONCEPTO_NO_ID AS CID, " .
+            "SUM(CASE WHEN p.FECHA < '$del' THEN d.IMPORTE + d.IMPORTE_AHORRO_EMPRESA ELSE 0 END) AS ANT, " .
+            "SUM(CASE WHEN p.FECHA >= '$del' THEN d.IMPORTE ELSE 0 END) AS EMP, SUM(CASE WHEN p.FECHA >= '$del' THEN d.IMPORTE_AHORRO_EMPRESA ELSE 0 END) AS EMPR " .
+            "FROM PAGOS_NOMINA_DET d JOIN PAGOS_NOMINA p ON p.PAGO_NOMINA_ID = d.PAGO_NOMINA_ID JOIN EMPLEADOS e ON e.EMPLEADO_ID = d.EMPLEADO_ID " .
+            "JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = d.CONCEPTO_NO_ID WHERE c.TIPO = 'A' AND p.APLICADO = 'S' AND p.FECHA <= '$al'$we GROUP BY 1, 2");
+        $movs = $this->oq($empresa,
+            "SELECT m.EMPLEADO_ID AS EID, m.CONCEPTO_NO_ID AS CID, " .
+            "SUM(CASE WHEN m.TIPO_MOVTO = 'R' THEN (CASE WHEN m.FECHA < '$del' THEN -m.IMPORTE ELSE 0 END) ELSE m.IMPORTE END) AS ANT, " .
+            "SUM(CASE WHEN m.TIPO_MOVTO = 'R' AND m.FECHA >= '$del' THEN m.IMPORTE ELSE 0 END) AS RET " .
+            "FROM MOVTOS_AHORRO_EMP m JOIN EMPLEADOS e ON e.EMPLEADO_ID = m.EMPLEADO_ID JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = m.CONCEPTO_NO_ID " .
+            "WHERE m.FECHA <= '$al'$we GROUP BY 1, 2");
+        $cat = array();
+        foreach ($this->oq($empresa, "SELECT c.CONCEPTO_NO_ID AS ID, TRIM(c.CLAVE) AS CLAVE, c.NOMBRE AS NOMBRE FROM CONCEPTOS_NO c WHERE c.TIPO = 'A'") as $c)
+            $cat[(int) $c['ID']] = array('clave' => $c['CLAVE'], 'concepto' => self::t($c['NOMBRE']));
+
+        $filas = array();   // "eid|cid" => importes
+        $suma = function ($r, $campos) use (&$filas) {
+            $k = (int) $r['EID'] . '|' . (int) $r['CID'];
+            if (!isset($filas[$k])) $filas[$k] = array('eid' => (int) $r['EID'], 'cid' => (int) $r['CID'], 'anterior' => 0, 'empleado' => 0, 'empresa' => 0, 'retiros' => 0);
+            foreach ($campos as $de => $a) $filas[$k][$a] += (float) $r[$de];
+        };
+        foreach ($aport as $r) $suma($r, array('ANT' => 'anterior', 'EMP' => 'empleado', 'EMPR' => 'empresa'));
+        foreach ($movs as $r) $suma($r, array('ANT' => 'anterior', 'RET' => 'retiros'));
+
+        $emps = array();
+        foreach ($filas as $f) {
+            foreach (array('anterior', 'empleado', 'empresa', 'retiros') as $k) $f[$k] = round($f[$k], 2);
+            $f['saldo'] = round($f['anterior'] + $f['empleado'] + $f['empresa'] - $f['retiros'], 2);
+            if (abs($f['saldo']) < 0.005 && abs($f['empleado']) < 0.005 && abs($f['empresa']) < 0.005 && abs($f['retiros']) < 0.005) continue;
+            $c = isset($cat[$f['cid']]) ? $cat[$f['cid']] : array('clave' => '', 'concepto' => '(concepto ' . $f['cid'] . ')');
+            if (!isset($emps[$f['eid']])) $emps[$f['eid']] = array('numero' => '', 'nombre' => '', 'rfc' => '', 'departamento' => '', 'estatus' => '', 'cuentas' => array());
+            $emps[$f['eid']]['cuentas'][] = $c + array_intersect_key($f, array_flip(array('anterior', 'empleado', 'empresa', 'retiros', 'saldo')));
+        }
+        if ($emps) foreach (array_chunk(array_keys($emps), 900) as $ids)
+            foreach ($this->oq($empresa, "SELECT e.EMPLEADO_ID AS EID, TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.RFC AS RFC, e.ESTATUS AS EST, dp.NOMBRE AS DEPTO " .
+                     "FROM EMPLEADOS e LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID WHERE e.EMPLEADO_ID IN (" . implode(',', $ids) . ")") as $r) {
+                $x = &$emps[(int) $r['EID']];
+                $x['numero'] = $r['NUMERO']; $x['nombre'] = self::t($r['NOMBRE']); $x['rfc'] = self::t($r['RFC']);
+                $x['departamento'] = self::t($r['DEPTO']); $x['estatus'] = self::t($r['EST']);
+                unset($x);
+            }
+
+        $cero = array('anterior' => 0, 'empleado' => 0, 'empresa' => 0, 'retiros' => 0, 'saldo' => 0);
+        $tot = $cero + array('empleados' => 0); $porConcepto = array();
+        foreach ($emps as &$x) {
+            usort($x['cuentas'], function ($a, $b) { return strnatcmp($a['clave'], $b['clave']); });
+            $x += $cero;
+            foreach ($x['cuentas'] as $c) {
+                if (!isset($porConcepto[$c['clave']])) $porConcepto[$c['clave']] = array('clave' => $c['clave'], 'concepto' => $c['concepto'], 'empleados' => 0) + $cero;
+                $porConcepto[$c['clave']]['empleados']++;
+                foreach ($cero as $k => $v) { $x[$k] += $c[$k]; $porConcepto[$c['clave']][$k] += $c[$k]; }
+            }
+            $tot['empleados']++;
+            foreach ($cero as $k => $v) $tot[$k] += $x[$k];
+        }
+        unset($x);
+        foreach ($cero as $k => $v) $tot[$k] = round($tot[$k], 2);
+        foreach ($porConcepto as &$c) foreach ($cero as $k => $v) $c[$k] = round($c[$k], 2);
+        unset($c);
+        uksort($porConcepto, 'strnatcmp');
+
+        $emps = array_values($emps);
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($emps, function ($a, $b) use ($ord) {
+            if ($ord === 'nombre') return strcmp($a['nombre'], $b['nombre']);
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            return strnatcmp($a['numero'], $b['numero']);
+        });
+        return array('nomina' => array('id' => 0, 'pago' => $al, 'del' => $del, 'al' => $al, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'periodo' => array('del' => $del, 'al' => $al), 'empleados' => $emps, 'totales' => $tot, 'conceptos' => array_values($porConcepto));
+    }
+
+    /**
      * Impuestos de nómina / Subsidio para el empleo (como Microsip): por empleado, de los pagos con fecha dentro del período
      * (mismo año). ISR retenido = conceptos con ID_INTERNO 8; SUBEM entregado = ID_INTERNO 7; SUBEM aplicado = PAGOS_NOMINA.CAS_APLICADO;
      * impuesto estatal = PAGOS_NOMINA.BASE_IMPTO_ESTATAL (percepciones con INTEG_IMPTO_ESTATAL) × la tasa del tipo de ISN del registro
