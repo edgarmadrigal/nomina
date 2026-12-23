@@ -402,11 +402,12 @@
 
 <?php
 // AJUSTE 2026-11-23: fechas del catálogo de Días Festivos (Y-m-d); un festivo sin checadas no es FALTA.
+// AJUSTE 2026-12-23: por empresa -> { 'Y-m-d': { '0': desc (todas las empresas), '<empresa_id>': desc } }.
 $festivosChk = array();
 try {
     $CIchk =& get_instance();
     $CIchk->load->model('DiasFestivosModel');
-    foreach ($CIchk->DiasFestivosModel->listar() as $f) $festivosChk[$f['fecha']] = $f['descripcion'];
+    foreach ($CIchk->DiasFestivosModel->porFecha() as $fecha => $porEmp) $festivosChk[$fecha] = (object) $porEmp;
 } catch (Exception $e) { $festivosChk = array(); }
 ?>
 <script>var DIAS_FESTIVOS = <?php echo json_encode((object) $festivosChk, JSON_UNESCAPED_UNICODE); ?>;</script>

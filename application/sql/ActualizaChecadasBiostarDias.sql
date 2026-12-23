@@ -976,6 +976,7 @@ SET
 
  -- ============================================================
  -- AJUSTE 2026-11-23: DIA FESTIVO (catalogo dbo.DiasFestivos).
+ -- AJUSTE 2026-12-23: festivos por empresa (DiasFestivos.empresa_id NULL = todas las empresas).
  -- Un festivo sin checadas NO es falta (antes solo la exportacion lo
  -- descontaba, pero la pantalla de asistencia, la prenomina y el TXT
  -- leen FaltaX de asistenciaBioStar y lo tomaban como falta).
@@ -983,13 +984,13 @@ SET
  -- SIN goce de sueldo (p. ej. incapacidad); un permiso/vacacion o una
  -- incidencia parcial no la vuelven falta.
  -- ============================================================
- DECLARE @fLun BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE fecha = CAST(@FechaInicio AS DATE))                   THEN 1 ELSE 0 END
-        ,@fMar BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE fecha = CAST(DATEADD(DAY,1,@FechaInicio) AS DATE)) THEN 1 ELSE 0 END
-        ,@fMie BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE fecha = CAST(DATEADD(DAY,2,@FechaInicio) AS DATE)) THEN 1 ELSE 0 END
-        ,@fJue BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE fecha = CAST(DATEADD(DAY,3,@FechaInicio) AS DATE)) THEN 1 ELSE 0 END
-        ,@fVie BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE fecha = CAST(DATEADD(DAY,4,@FechaInicio) AS DATE)) THEN 1 ELSE 0 END
-        ,@fSab BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE fecha = CAST(DATEADD(DAY,5,@FechaInicio) AS DATE)) THEN 1 ELSE 0 END
-        ,@fDom BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE fecha = CAST(DATEADD(DAY,6,@FechaInicio) AS DATE)) THEN 1 ELSE 0 END;
+ DECLARE @fLun BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE (empresa_id IS NULL OR empresa_id = TRY_CAST(@planta AS INT)) AND fecha = CAST(@FechaInicio AS DATE))                   THEN 1 ELSE 0 END
+        ,@fMar BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE (empresa_id IS NULL OR empresa_id = TRY_CAST(@planta AS INT)) AND fecha = CAST(DATEADD(DAY,1,@FechaInicio) AS DATE)) THEN 1 ELSE 0 END
+        ,@fMie BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE (empresa_id IS NULL OR empresa_id = TRY_CAST(@planta AS INT)) AND fecha = CAST(DATEADD(DAY,2,@FechaInicio) AS DATE)) THEN 1 ELSE 0 END
+        ,@fJue BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE (empresa_id IS NULL OR empresa_id = TRY_CAST(@planta AS INT)) AND fecha = CAST(DATEADD(DAY,3,@FechaInicio) AS DATE)) THEN 1 ELSE 0 END
+        ,@fVie BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE (empresa_id IS NULL OR empresa_id = TRY_CAST(@planta AS INT)) AND fecha = CAST(DATEADD(DAY,4,@FechaInicio) AS DATE)) THEN 1 ELSE 0 END
+        ,@fSab BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE (empresa_id IS NULL OR empresa_id = TRY_CAST(@planta AS INT)) AND fecha = CAST(DATEADD(DAY,5,@FechaInicio) AS DATE)) THEN 1 ELSE 0 END
+        ,@fDom BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos WHERE (empresa_id IS NULL OR empresa_id = TRY_CAST(@planta AS INT)) AND fecha = CAST(DATEADD(DAY,6,@FechaInicio) AS DATE)) THEN 1 ELSE 0 END;
 
  IF (@fLun | @fMar | @fMie | @fJue | @fVie | @fSab | @fDom) = 1
  BEGIN

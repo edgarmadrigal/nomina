@@ -86,7 +86,11 @@ ModuloChecada = {
 		if (l.length !== 3) return '';
 		var f = new Date(+l[0], +l[1] - 1, +l[2] + dias.indexOf(dia));
 		var clave = f.getFullYear() + '-' + ('0' + (f.getMonth() + 1)).slice(-2) + '-' + ('0' + f.getDate()).slice(-2);
-		return DIAS_FESTIVOS[clave] || '';
+		// AJUSTE 2026-12-23: festivo de todas las empresas ('0') o solo de la empresa de la fila
+		var d = DIAS_FESTIVOS[clave];
+		if (!d) return '';
+		if (typeof d === 'string') return d;
+		return d['0'] || d[String(source.empresa_id)] || '';
 	}
 	/** Festivo en que no checó y no tiene incidencia (se muestra FESTIVO en vez de vacío). */
 	, fnEsFestivoLibre: function (source, dia) {

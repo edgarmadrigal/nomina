@@ -12,7 +12,18 @@
                                     <select class="custom-select col-12" id="filtroAnio"></select>
                                 </div>
                             </div>
-                            <div class="col-3">
+                            <div class="col-3"<?php echo $festivosPorEmpresa ? '' : ' style="display:none;"'; ?>>
+                                <div class="form-group">
+                                    <label style="font-weight: bold!important;">Empresa</label>
+                                    <select class="custom-select col-12" id="filtroEmpresa">
+                                        <option value="">Todas las empresas</option>
+                                        <?php foreach ($empresasFestivo as $e): ?>
+                                        <option value="<?php echo (int) $e['id']; ?>"><?php echo htmlspecialchars($e['nombre']); ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-3"<?php echo $esAdminFestivo ? '' : ' style="display:none;"'; ?>>
                                 <div class="form-group">
                                     <label style="font-weight: bold!important;">&nbsp;</label><br>
                                     <button id="btnGenerar" class="btn btn-info">
@@ -46,6 +57,7 @@
                                             <th>Fecha</th>
                                             <th>Día</th>
                                             <th>Descripción</th>
+                                            <th>Empresa</th>
                                             <th>Año</th>
                                             <th style="width:120px;">Acciones</th>
                                         </tr>
@@ -82,6 +94,24 @@
                     <input type="text" class="form-control" id="festivoDescripcion" maxlength="100"
                            placeholder="Ej. Día de la Independencia">
                 </div>
+                <div class="form-group"<?php echo $festivosPorEmpresa ? '' : ' style="display:none;"'; ?>>
+                    <label style="font-weight: bold!important;">Empresa</label>
+                    <small class="form-text text-muted" id="festivoEmpresaAyuda" style="margin-top:0;">Marca la empresa o empresas donde es festivo; las demás no se afectan.</small>
+                    <div id="festivoEmpresas" style="max-height:260px; overflow-y:auto; border:1px solid rgba(128,128,128,.4); border-radius:4px; padding:6px 10px;">
+                        <?php if ($esAdminFestivo): ?>
+                        <div class="custom-control custom-checkbox">
+                            <input type="checkbox" class="custom-control-input chkFestEmp" id="festEmp_0" value="0">
+                            <label class="custom-control-label" for="festEmp_0"><b>Todas las empresas</b> (festivo oficial)</label>
+                        </div>
+                        <?php endif; ?>
+                        <?php foreach ($empresasFestivo as $e): ?>
+                        <div class="custom-control custom-checkbox">
+                            <input type="checkbox" class="custom-control-input chkFestEmp" id="festEmp_<?php echo (int) $e['id']; ?>" value="<?php echo (int) $e['id']; ?>">
+                            <label class="custom-control-label" for="festEmp_<?php echo (int) $e['id']; ?>"><?php echo htmlspecialchars($e['nombre']); ?></label>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancelar</button>
@@ -91,4 +121,5 @@
     </div>
 </div>
 
-<script src="assets/js/diasFestivos.js"></script>
+<script>var FESTIVO_ES_ADMIN = <?php echo $esAdminFestivo ? 'true' : 'false'; ?>, FESTIVO_POR_EMPRESA = <?php echo $festivosPorEmpresa ? 'true' : 'false'; ?>;</script>
+<script src="assets/js/diasFestivos.js?v=20261223"></script>

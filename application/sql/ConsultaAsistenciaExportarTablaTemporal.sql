@@ -788,13 +788,13 @@ CROSS APPLY (
 ) diasem
 CROSS APPLY (
     SELECT
-        EsFestivoLunes     = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE df.fecha = CAST(s.FechaLunes     AS DATE)) THEN 1 ELSE 0 END,
-        EsFestivoMartes    = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE df.fecha = CAST(s.FechaMartes    AS DATE)) THEN 1 ELSE 0 END,
-        EsFestivoMiercoles = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE df.fecha = CAST(s.FechaMiercoles AS DATE)) THEN 1 ELSE 0 END,
-        EsFestivoJueves    = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE df.fecha = CAST(s.FechaJueves    AS DATE)) THEN 1 ELSE 0 END,
-        EsFestivoViernes   = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE df.fecha = CAST(s.FechaViernes   AS DATE)) THEN 1 ELSE 0 END,
-        EsFestivoSabado    = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE df.fecha = CAST(s.FechaSabado    AS DATE)) THEN 1 ELSE 0 END,
-        EsFestivoDomingo   = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE df.fecha = CAST(s.FechaDomingo   AS DATE)) THEN 1 ELSE 0 END
+        EsFestivoLunes     = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE (df.empresa_id IS NULL OR df.empresa_id = TRY_CAST(@planta AS INT)) AND df.fecha = CAST(s.FechaLunes     AS DATE)) THEN 1 ELSE 0 END,
+        EsFestivoMartes    = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE (df.empresa_id IS NULL OR df.empresa_id = TRY_CAST(@planta AS INT)) AND df.fecha = CAST(s.FechaMartes    AS DATE)) THEN 1 ELSE 0 END,
+        EsFestivoMiercoles = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE (df.empresa_id IS NULL OR df.empresa_id = TRY_CAST(@planta AS INT)) AND df.fecha = CAST(s.FechaMiercoles AS DATE)) THEN 1 ELSE 0 END,
+        EsFestivoJueves    = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE (df.empresa_id IS NULL OR df.empresa_id = TRY_CAST(@planta AS INT)) AND df.fecha = CAST(s.FechaJueves    AS DATE)) THEN 1 ELSE 0 END,
+        EsFestivoViernes   = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE (df.empresa_id IS NULL OR df.empresa_id = TRY_CAST(@planta AS INT)) AND df.fecha = CAST(s.FechaViernes   AS DATE)) THEN 1 ELSE 0 END,
+        EsFestivoSabado    = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE (df.empresa_id IS NULL OR df.empresa_id = TRY_CAST(@planta AS INT)) AND df.fecha = CAST(s.FechaSabado    AS DATE)) THEN 1 ELSE 0 END,
+        EsFestivoDomingo   = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE (df.empresa_id IS NULL OR df.empresa_id = TRY_CAST(@planta AS INT)) AND df.fecha = CAST(s.FechaDomingo   AS DATE)) THEN 1 ELSE 0 END
 ) esfest
 CROSS APPLY (
     SELECT
@@ -1073,11 +1073,11 @@ CROSS APPLY (
 ) f
 CROSS APPLY (
     SELECT
-        EsFestivoLunes     = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE df.fecha = CAST(f.FechaLunes     AS DATE)) THEN 1 ELSE 0 END,
-        EsFestivoMartes    = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE df.fecha = CAST(f.FechaMartes    AS DATE)) THEN 1 ELSE 0 END,
-        EsFestivoMiercoles = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE df.fecha = CAST(f.FechaMiercoles AS DATE)) THEN 1 ELSE 0 END,
-        EsFestivoJueves    = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE df.fecha = CAST(f.FechaJueves    AS DATE)) THEN 1 ELSE 0 END,
-        EsFestivoViernes   = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE df.fecha = CAST(f.FechaViernes   AS DATE)) THEN 1 ELSE 0 END
+        EsFestivoLunes     = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE (df.empresa_id IS NULL OR df.empresa_id = TRY_CAST(@planta AS INT)) AND df.fecha = CAST(f.FechaLunes     AS DATE)) THEN 1 ELSE 0 END,
+        EsFestivoMartes    = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE (df.empresa_id IS NULL OR df.empresa_id = TRY_CAST(@planta AS INT)) AND df.fecha = CAST(f.FechaMartes    AS DATE)) THEN 1 ELSE 0 END,
+        EsFestivoMiercoles = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE (df.empresa_id IS NULL OR df.empresa_id = TRY_CAST(@planta AS INT)) AND df.fecha = CAST(f.FechaMiercoles AS DATE)) THEN 1 ELSE 0 END,
+        EsFestivoJueves    = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE (df.empresa_id IS NULL OR df.empresa_id = TRY_CAST(@planta AS INT)) AND df.fecha = CAST(f.FechaJueves    AS DATE)) THEN 1 ELSE 0 END,
+        EsFestivoViernes   = CASE WHEN EXISTS (SELECT 1 FROM dbo.DiasFestivos df WHERE (df.empresa_id IS NULL OR df.empresa_id = TRY_CAST(@planta AS INT)) AND df.fecha = CAST(f.FechaViernes   AS DATE)) THEN 1 ELSE 0 END
 ) esfest2
 -- AJUSTE 2026-09-30: incidencia con goce de sueldo por dia L-V
 -- (mismo criterio que EsVacX: goceSueldo=1, sin "retardo ruta transporte")

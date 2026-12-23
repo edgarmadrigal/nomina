@@ -1,6 +1,11 @@
 Modulo = {
     baseurl: "",
     festivos: [],
+    editando: false,
+
+    fnEsc: function (t) {
+        return $('<div>').text(t == null ? '' : String(t)).html();
+    },
 
     fnCargarAnios: function () {
         var anioActual = new Date().getFullYear();
@@ -18,7 +23,7 @@ Modulo = {
         $.ajax({
             url: varURL,
             type: 'post',
-            data: { anio: anio },
+            data: { anio: anio, empresa: $('#filtroEmpresa').val() || '' },
             dataType: 'json'
         }).done(function (data) {
             $(".loadTable").css("display", "none");
@@ -42,16 +47,22 @@ Modulo = {
             html += '<tr>';
             html += '<td>' + item.fecha + '</td>';
             html += '<td>' + diaSemana + '</td>';
-            html += '<td>' + item.descripcion + '</td>';
+            var esGeneral = item.empresa_id === null || item.empresa_id === '' || item.empresa_id === undefined;
+            html += '<td>' + Modulo.fnEsc(item.descripcion) + '</td>';
+            html += '<td>' + (esGeneral ? '<b>Todas</b>' : Modulo.fnEsc(item.empresa || ('Empresa ' + item.empresa_id))) + '</td>';
             html += '<td>' + item.anio + '</td>';
             html += '<td>';
-            html += '<button class="btn btn-sm btn-warning btnEditar" data-id="' + item.id + '" title="Editar"><i class="fa fa-edit"></i></button> ';
-            html += '<button class="btn btn-sm btn-danger btnEliminar" data-id="' + item.id + '" title="Eliminar"><i class="fa fa-trash"></i></button>';
+            if (!esGeneral || (typeof FESTIVO_ES_ADMIN !== 'undefined' && FESTIVO_ES_ADMIN)) {
+                html += '<button class="btn btn-sm btn-warning btnEditar" data-id="' + item.id + '" title="Editar"><i class="fa fa-edit"></i></button> ';
+                html += '<button class="btn btn-sm btn-danger btnEliminar" data-id="' + item.id + '" title="Eliminar"><i class="fa fa-trash"></i></button>';
+            } else {
+                html += '<small class="text-muted" title="Solo el administrador cambia los festivos de todas las empresas">oficial</small>';
+            }
             html += '</td>';
             html += '</tr>';
         });
         if (html === '') {
-            html = '<tr><td colspan="5" class="text-center">No hay días festivos registrados para este filtro.</td></tr>';
+            html = '<tr><td colspan="6" class="text-center">No hay días festivos registrados para este filtro.</td></tr>';
         }
         $('#cuerpoTablaFestivos').html(html);
     },
@@ -60,6 +71,11 @@ Modulo = {
         $('#festivoId').val('');
         $('#festivoFecha').val('');
         $('#festivoDescripcion').val('');
+        Modulo.editando = false;
+        $('.chkFestEmp').prop('checked', false);
+        var emp = $('#filtroEmpresa').val();
+        if (emp) $('#festEmp_' + emp).prop('checked', true);
+        $('#festivoEmpresaAyuda').text('Marca la empresa o empresas donde es festivo; las demás no se afectan.');
         $('#modalFestivoTitulo').text('Agregar día festivo');
         $('#modalFestivo').modal('show');
     },
@@ -77,6 +93,10 @@ Modulo = {
         $('#festivoId').val(item.id);
         $('#festivoFecha').val(item.fecha);
         $('#festivoDescripcion').val(item.descripcion);
+        Modulo.editando = true;
+        $('.chkFestEmp').prop('checked', false);
+        $('#festEmp_' + (item.empresa_id ? item.empresa_id : 0)).prop('checked', true);
+        $('#festivoEmpresaAyuda').text('Al editar, el festivo es de una sola empresa (o de todas).');
         $('#modalFestivoTitulo').text('Editar día festivo');
         $('#modalFestivo').modal('show');
     },
@@ -95,6 +115,17 @@ Modulo = {
         var varURL = Modulo.baseurl + 'controllerDiasFestivos/' + (esEdicion ? 'actualizar' : 'guardar');
         var datos = { fecha: fecha, descripcion: descripcion };
         if (esEdicion) datos.id = id;
+        if (typeof FESTIVO_POR_EMPRESA !== 'undefined' && FESTIVO_POR_EMPRESA) {
+            var marcadas = $('.chkFestEmp:checked').map(function () { return $(this).val(); }).get();
+            if (!marcadas.length) {
+                alert('Marca la empresa donde es festivo' + (FESTIVO_ES_ADMIN ? ' (o "Todas las empresas")' : '') + '.');
+                return;
+            }
+            var todas = marcadas.indexOf('0') >= 0;
+            if (esEdicion) datos.empresa = todas ? 0 : marcadas[0];
+            else datos.empresas = todas ? [] : marcadas;
+            if (todas && !confirm('Este festivo aplicará a TODAS las empresas. ¿Continuar?')) return;
+        }
 
         $.ajax({
             url: varURL,
@@ -145,7 +176,7 @@ Modulo = {
         $.ajax({
             url: varURL,
             type: 'post',
-            data: { anio: anio },
+            data: { anio: anio, empresa: $('#filtroEmpresa').val() || '' },
             dataType: 'json'
         }).done(function (resp) {
             alert(resp.mensaje);
@@ -161,6 +192,17 @@ Modulo = {
 
         $('#filtroAnio').on('change', function () {
             Modulo.fnCargarFestivos($(this).val());
+        });
+
+        $('#filtroEmpresa').on('change', function () {
+            Modulo.fnCargarFestivos($('#filtroAnio').val());
+        });
+
+        // "Todas las empresas" excluye a las demás; al editar solo se marca una
+        $(document).on('change', '.chkFestEmp', function () {
+            if (!this.checked) return;
+            if (this.value === '0' || Modulo.editando) $('.chkFestEmp').not(this).prop('checked', false);
+            else $('#festEmp_0').prop('checked', false);
         });
 
         $('#btnNuevo').on('click', function () {

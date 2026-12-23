@@ -655,9 +655,9 @@ public function ultimoProceso()
         $horarios = array();
         foreach ($this->db->query("SELECT id, CONVERT(VARCHAR(8), entrada_Inicio, 108) AS inicio FROM dbo.horarios")->result_array() as $h)
             $horarios[(int) $h['id']] = $h['inicio'];
-        $festivos = array();
-        foreach ($this->db->query("SELECT CONVERT(VARCHAR(10), fecha, 23) AS fecha FROM dbo.DiasFestivos WHERE fecha >= ? AND fecha < ?",
-                array($desde, $hasta))->result_array() as $f) $festivos[$f['fecha']] = true;
+        // AJUSTE 2026-12-23: festivos por empresa: [fecha => [0 => todas las empresas, empresa_id => solo esa]]
+        $this->load->model('DiasFestivosModel');
+        $festivos = $this->DiasFestivosModel->porFecha($desde, $hasta);
         // Jornadas reales de cada número según los relojes (con un día de margen para los turnos que cruzan la medianoche)
         $eventos = array();
         foreach ($this->db->query("SELECT CONVERT(VARCHAR(20), e.usuarioid) AS num, CONVERT(VARCHAR(19), e.fechahora, 120) AS fh, d.idPlanta
@@ -756,7 +756,7 @@ public function ultimoProceso()
 
         if (!$checo) {
             if ($descanso) return 'D';
-            if (isset($festivos[$fecha])) return 'FE';
+            if (isset($festivos[$fecha][0]) || isset($festivos[$fecha][(int) $idPlanta])) return 'FE';
             return $fecha < $hoy ? 'F' : '';   // hoy todavía puede llegar a checar
         }
         if ($descanso) return 'DT';
