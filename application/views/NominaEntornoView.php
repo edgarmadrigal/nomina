@@ -16,7 +16,7 @@ $herramientas = array('Preferencias de la empresa', 'Período de trabajo', '-', 
 // Lo que ya existe en el sistema
 $repHechos = array('Listado de la nómina' => 'listado', 'Listado de la nómina tabular' => 'tabular', 'Desglose de moneda' => 'moneda',
     'Relación de pagos de nómina' => 'pagos', 'Relaciones de la nómina' => 'relaciones',
-    'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro');
+    'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro', 'Incidencias' => 'incidencias');
 $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de la empresa' => 'NominaCatalogos');
 ?>
 <style>
@@ -196,7 +196,7 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
             <input type="hidden" name="empresa"><input type="hidden" name="reporte"><input type="hidden" name="grupoTexto">
             <fieldset class="border p-2 mb-2" id="msRepNomFs"><legend class="w-auto px-1 mb-0" style="font-size:12px">Nómina</legend>
                 <select name="nomina" id="msRepNomina" class="form-control form-control-sm"></select></fieldset>
-            <fieldset class="border p-2 mb-2 ms-oculto" id="msRepPeriodo"><legend class="w-auto px-1 mb-0" style="font-size:12px">Período (fecha de pago, del mismo año)</legend>
+            <fieldset class="border p-2 mb-2 ms-oculto" id="msRepPeriodo"><legend class="w-auto px-1 mb-0" style="font-size:12px" id="msRepPerLeyenda">Período (fecha de pago, del mismo año)</legend>
                 <div class="d-flex align-items-center" style="gap:8px"><span>Del</span><input type="date" name="del" id="msRepDel" class="form-control form-control-sm" style="width:auto">
                     <span>al</span><input type="date" name="al" id="msRepAl" class="form-control form-control-sm" style="width:auto"></div></fieldset>
             <fieldset class="border p-2 mb-2"><legend class="w-auto px-1 mb-0" style="font-size:12px">Grupo de empleados</legend>
@@ -211,14 +211,18 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
             <fieldset class="border p-2 mb-2" id="msRepOpciones"><legend class="w-auto px-1 mb-0" style="font-size:12px">Opciones</legend>
                 <div class="d-flex align-items-center mb-2" data-rep="relaciones auxiliares ahorro"><label class="mb-0 mr-2"><input type="checkbox" name="unConcepto" value="1"> Un concepto</label>
                     <select name="concepto" id="msRepConcepto" class="form-control form-control-sm" style="width:auto; max-width:380px" disabled></select></div>
+                <div class="d-flex align-items-center mb-2" data-rep="incidencias"><span class="mr-2">Tipo de incidencia:</span>
+                    <select name="tipoInc" class="form-control form-control-sm" style="width:auto">
+                        <option value="">Todas</option><option value="I">Ingresos</option><option value="R">Reingresos</option><option value="B">Bajas</option>
+                        <option value="S">Cambios de salario</option><option value="P">Cambios de registro patronal</option></select></div>
                 <div class="d-flex flex-wrap" style="gap:4px 14px; flex-wrap:wrap">
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="conceptos" value="1" checked> Conceptos</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="moneda" value="1"> Desglose de moneda</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="obligaciones" value="1"> Obligaciones patronales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
                 </div>
-                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro"><span class="mr-2">Orden del reporte:</span>
+                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias"><span class="mr-2">Orden del reporte:</span>
                     <select name="orden" id="msRepOrden" class="form-control form-control-sm" style="width:auto">
                         <option value="numero">Por número</option><option value="nombre">Por nombre</option><option value="departamento">Por departamento</option>
                         <option value="cuenta">Por cuenta bancaria (cheques y transferencias)</option></select></div>

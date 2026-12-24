@@ -163,8 +163,9 @@ $(function () {
     /* ---------- reportes (Datos para la impresión) ---------- */
     var repOpc = {}, REPORTES = { listado: 'Listado de la nómina', tabular: 'Listado de la nómina tabular', moneda: 'Desglose de moneda',
         pagos: 'Relación de pagos de nómina', relaciones: 'Relaciones de la nómina', aguinaldo: 'Determinación de los días de aguinaldo',
-        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados' };
-    var POR_PERIODO = { impuestos: 1, subsidio: 1, auxiliares: 1, ahorro: 1 };   // por rango de fechas de pago, no por una nómina
+        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados', incidencias: 'Incidencias' };
+    var POR_PERIODO = { impuestos: 1, subsidio: 1, auxiliares: 1, ahorro: 1, incidencias: 1 };   // por rango de fechas (de pago o de la incidencia), no por una nómina
+    var CUALQUIER_ANIO = { incidencias: 1 };   // período que puede abarcar varios años
     var TIPO_REPORTE = { aguinaldo: 'A' };   // reportes que solo aplican a un tipo de nómina (como Microsip)
     var TIPO_NOM = ETIQ.tiponom;
     function llenarValor() {
@@ -192,6 +193,7 @@ $(function () {
             var tab = clave === 'tabular', per = !!POR_PERIODO[clave];
             $('#msRepNomFs').toggleClass('ms-oculto', per); $('#msRepNomina').prop('disabled', per);
             $('#msRepPeriodo').toggleClass('ms-oculto', !per); $('#msRepDel, #msRepAl').prop('disabled', !per);
+            $('#msRepPerLeyenda').text(clave === 'incidencias' ? 'Período (fecha de la incidencia)' : 'Período (fecha de pago, del mismo año)');
             if (per && !$('#msRepDel').val()) {   // como Microsip: el mes de la nómina más reciente
                 var f0 = String(noms[0].pago).substr(0, 10), y = +f0.substr(0, 4), mo = +f0.substr(5, 2);
                 var ult = new Date(y, mo, 0).getDate();
@@ -225,7 +227,7 @@ $(function () {
         if (!$('#msRepPeriodo').hasClass('ms-oculto')) {
             var d1 = $('#msRepDel').val(), d2 = $('#msRepAl').val();
             if (!d1 || !d2) { aviso('Período', 'Indica las dos fechas del período.', 'info'); return false; }
-            if (d1.substr(0, 4) !== d2.substr(0, 4)) { aviso('Período', 'El período debe ser del mismo año.', 'info'); return false; }
+            if (!CUALQUIER_ANIO[$('#msRepForm [name="reporte"]').val()] && d1.substr(0, 4) !== d2.substr(0, 4)) { aviso('Período', 'El período debe ser del mismo año.', 'info'); return false; }
         }
         var radio = $('input[name="grupo"]:checked'), g = radio.val(), txt = '';
         if (g === 'agrupados') { radio.val($('#msRepAgrupa').val()); txt = $('#msRepAgrupa option:selected').text().replace(/^Un[a]? /, '') + ': '; }

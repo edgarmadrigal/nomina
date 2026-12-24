@@ -61,14 +61,14 @@ class NominaEntorno extends CI_Controller {
 
     /**
      * Vista previa / impresión de un reporte (se abre en otra pestaña) o su archivo de Excel.
-     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro), nomina (o del/al para impuestos, subsidio, auxiliares y ahorro), grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
+     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro|incidencias), nomina (o del/al para impuestos, subsidio, auxiliares, ahorro e incidencias), tipoInc, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
      */
     public function reporte()
     {
         if (function_exists('session_write_close')) session_write_close();
         $p = $this->input->post();
         $empresa = (int) $p['empresa'];
-        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro'), true) ? $p['reporte'] : 'listado';
+        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias'), true) ? $p['reporte'] : 'listado';
         $si = function ($k) use ($p) { return !empty($p[$k]) && $p[$k] !== '0'; };
         $soloListado = $reporte === 'listado';
         $o = array('grupo' => isset($p['grupo']) ? $p['grupo'] : 'todos', 'valor' => isset($p['valor']) ? $p['valor'] : '',
@@ -85,6 +85,9 @@ class NominaEntorno extends CI_Controller {
                 $d = $this->NominaReportesModel->impuestos($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
                 // Subsidio para el empleo: solo a quienes se les aplicó o entregó SUBEM
                 if ($reporte === 'subsidio') $d['empleados'] = array_values(array_filter($d['empleados'], function ($e) { return $e['subeAplicado'] > 0 || $e['subeEntregado'] > 0; }));
+            } elseif ($reporte === 'incidencias') {
+                $o['tipoInc'] = isset($p['tipoInc']) ? (string) $p['tipoInc'] : '';
+                $d = $this->NominaReportesModel->incidencias($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
             } elseif ($reporte === 'ahorro') {
                 $d = $this->NominaReportesModel->ahorro($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
             } elseif ($reporte === 'auxiliares') {

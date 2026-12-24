@@ -313,6 +313,64 @@ class NominaReportesModel extends CI_Model {
             'periodo' => array('del' => $del, 'al' => $al), 'empleados' => $emps, 'totales' => $tot, 'conceptos' => array_values($porConcepto));
     }
 
+    /** Tipos de incidencia de Microsip (INCIDENCIAS.TIPO); 'P' = cambio de registro patronal (NUEVO_REG_PATRONAL_ID). */
+    public static $tiposIncidencia = array('I' => 'Ingreso', 'R' => 'Reingreso', 'B' => 'Baja', 'S' => 'Cambio de salario', 'P' => 'Cambio de registro patronal');
+    /** Causas de baja (catálogo del IMSS, el que usa Microsip para los avisos afiliatorios). */
+    public static $causasBaja = array('1' => 'Término de contrato', '2' => 'Separación voluntaria', '3' => 'Abandono de empleo', '4' => 'Defunción',
+        '5' => 'Clausura', '6' => 'Otras', '7' => 'Ausentismo', '8' => 'Rescisión de contrato', '9' => 'Jubilación', 'A' => 'Pensión');
+    /** Tipo de salario para el IMSS. */
+    public static $tiposSalario = array('0' => 'Fijo', '1' => 'Variable', '2' => 'Mixto');
+
+    /**
+     * Incidencias (como Microsip): ingresos, reingresos, bajas, cambios de salario y de registro patronal de los empleados
+     * con fecha dentro del período, ordenadas por fecha. Tabla INCIDENCIAS de Microsip.
+     * @param array $o grupo/valor (el registro patronal es el de la incidencia), orden (numero|nombre|departamento), tipoInc ('' = todas)
+     */
+    public function incidencias($empresa, $del, $al, array $o)
+    {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $del) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $al)) throw new Exception('Indica el período (fechas).');
+        if ($del > $al) list($del, $al) = array($al, $del);
+        $w = str_replace(array('e.REG_PATRONAL_ID', 'p.'), array('i.REG_PATRONAL_ID', 'e.'), self::filtroGrupo($o));
+        $t = isset($o['tipoInc']) ? $o['tipoInc'] : '';
+        if ($t === 'P') $w .= ' AND i.NUEVO_REG_PATRONAL_ID IS NOT NULL';
+        elseif (isset(self::$tiposIncidencia[$t])) $w .= " AND i.TIPO = '$t' AND i.NUEVO_REG_PATRONAL_ID IS NULL";
+        $regs = array();
+        foreach ($this->oq($empresa, "SELECT r.REG_PATRONAL_ID AS ID, TRIM(r.NUM_REG_PATRONAL) AS NUM FROM REG_PATRONALES r") as $r) $regs[(int) $r['ID']] = $r['NUM'];
+        $rows = $this->oq($empresa,
+            "SELECT i.INCIDENCIA_ID AS ID, i.FECHA AS FECHA, i.TIPO AS TIPO, i.REG_PATRONAL_ID AS REG, i.NUEVO_REG_PATRONAL_ID AS NREG, " .
+            "i.SALARIO_DIARIO AS SD, i.SALARIO_HORA AS SH, i.SALARIO_INTEG AS SDI, i.CAUSA_BAJA AS CAUSA, i.FECHA_DEFUNCION AS FDEF, " .
+            "i.TIPO_SALARIO AS TSAL, i.PCTJE_INTEG AS PCT, i.PERCEP_VAR_DIARIA AS VAR, i.FORMA_EMITIDA AS EMITIDA, i.USUARIO_CREADOR AS USR, " .
+            "TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.ESTATUS AS EST, e.REG_IMSS AS IMSS, dp.NOMBRE AS DEPTO " .
+            "FROM INCIDENCIAS i JOIN EMPLEADOS e ON e.EMPLEADO_ID = i.EMPLEADO_ID LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID " .
+            "WHERE i.FECHA BETWEEN '$del' AND '$al'$w");
+        $lista = array(); $porTipo = array_fill_keys(array_keys(self::$tiposIncidencia), 0);
+        foreach ($rows as $r) {
+            $tipo = $r['NREG'] !== null ? 'P' : self::t($r['TIPO']);
+            $causa = self::t($r['CAUSA']);
+            $lista[] = array('id' => (int) $r['ID'], 'fecha' => self::f($r['FECHA']), 'tipo' => $tipo,
+                'tipoNombre' => isset(self::$tiposIncidencia[$tipo]) ? self::$tiposIncidencia[$tipo] : $tipo,
+                'numero' => $r['NUMERO'], 'nombre' => self::t($r['NOMBRE']), 'estatus' => self::t($r['EST']), 'imss' => self::t($r['IMSS']),
+                'departamento' => self::t($r['DEPTO']),
+                'registro' => isset($regs[(int) $r['REG']]) ? $regs[(int) $r['REG']] : '',
+                'nuevoRegistro' => $r['NREG'] !== null && isset($regs[(int) $r['NREG']]) ? $regs[(int) $r['NREG']] : '',
+                'sd' => $tipo === 'B' ? null : (float) $r['SD'], 'sh' => $tipo === 'B' ? null : (float) $r['SH'],
+                'sdi' => $tipo === 'B' ? null : (float) $r['SDI'], 'variable' => $tipo === 'B' ? null : (float) $r['VAR'],
+                'tipoSalario' => $tipo === 'B' ? '' : (isset(self::$tiposSalario[self::t($r['TSAL'])]) ? self::$tiposSalario[self::t($r['TSAL'])] : self::t($r['TSAL'])),
+                'causa' => $tipo === 'B' ? ($causa !== null && isset(self::$causasBaja[$causa]) ? self::$causasBaja[$causa] : (string) $causa) : '',
+                'defuncion' => self::f($r['FDEF']), 'emitida' => self::t($r['EMITIDA']) === 'S', 'usuario' => self::t($r['USR']));
+            if (isset($porTipo[$tipo])) $porTipo[$tipo]++; else $porTipo[$tipo] = 1;
+        }
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($lista, function ($a, $b) use ($ord) {   // como Microsip: por fecha (dentro de cada departamento si se ordena por departamento)
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            $c = strcmp($a['fecha'], $b['fecha']); if ($c) return $c;
+            $c = $ord === 'nombre' ? strcmp($a['nombre'], $b['nombre']) : strnatcmp($a['numero'], $b['numero']);
+            return $c ?: $a['id'] - $b['id'];
+        });
+        return array('nomina' => array('id' => 0, 'pago' => $al, 'del' => $del, 'al' => $al, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'periodo' => array('del' => $del, 'al' => $al), 'empleados' => $lista, 'porTipo' => $porTipo, 'varios' => count($regs) > 1);
+    }
+
     /**
      * Impuestos de nómina / Subsidio para el empleo (como Microsip): por empleado, de los pagos con fecha dentro del período
      * (mismo año). ISR retenido = conceptos con ID_INTERNO 8; SUBEM entregado = ID_INTERNO 7; SUBEM aplicado = PAGOS_NOMINA.CAS_APLICADO;

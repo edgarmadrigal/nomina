@@ -9,6 +9,7 @@
  *   subsidio   = Subsidio para el empleo aplicado y entregado por período (NominaReportesModel::impuestos)
  *   auxiliares = Auxiliares de los empleados: por empleado y concepto, cada pago del período (NominaReportesModel::auxiliares)
  *   ahorro     = Ahorro de los empleados: estado de cuenta por concepto de ahorro en el período (NominaReportesModel::ahorro)
+ *   incidencias = Incidencias: ingresos, reingresos, bajas, cambios de salario y de registro patronal (NominaReportesModel::incidencias)
  */
 $m = function ($v) { return $v === null || $v === '' ? '' : number_format((float) $v, 2); };
 $u = function ($v) { return (float) $v == 0 ? '' : rtrim(rtrim(number_format((float) $v, 2), '0'), '.'); };
@@ -17,7 +18,7 @@ $h = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); 
 $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
 $formas = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
 $titulos = array('moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
-    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados');
+    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias');
 $porPeriodo = isset($periodo);
 $o = $opciones; $n = $nomina; $titulo = $titulos[$reporte];
 $porDepto = $o['orden'] === 'departamento';
@@ -66,7 +67,8 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     <div class="enc">
         <div><div class="emp"><?php echo $h($empresa); ?></div>
             <div class="tit"><?php echo $h($titulo); ?></div>
-            <?php if ($porPeriodo) { ?><div>Período del <?php echo $fe($periodo['del']); ?> al <?php echo $fe($periodo['al']); ?> (fecha de pago)</div>
+            <?php if ($porPeriodo) { ?><div>Período del <?php echo $fe($periodo['del']); ?> al <?php echo $fe($periodo['al']); ?> (<?php echo $reporte === 'incidencias' ? 'fecha de la incidencia' : 'fecha de pago'; ?>)</div>
+            <?php if ($reporte === 'incidencias' && $o['tipoInc'] !== '' && isset(NominaReportesModel::$tiposIncidencia[$o['tipoInc']])) { ?><div>Tipo de incidencia: <?php echo $h(NominaReportesModel::$tiposIncidencia[$o['tipoInc']]); ?></div><?php } ?>
             <?php } else { ?><div>Nómina <?php echo $h(isset($tipos[$n['tipo']]) ? $tipos[$n['tipo']] : $n['tipo']); ?> <?php echo $h($n['frecuencia']); ?>
                 <?php if ($n['del']) { ?>del <?php echo $fe($n['del']); ?> al <?php echo $fe($n['al']); ?><?php } ?></div><?php } ?>
             <?php if ($grupoTexto) { ?><div><?php echo $h($grupoTexto); ?></div><?php } ?></div>
@@ -392,6 +394,44 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     <div class="nota">Conceptos de ahorro de Microsip. Aportaciones de los pagos aplicados con fecha de pago hasta el final del período (empleado = la deducción,
         empresa = la aportación de la empresa en el mismo concepto); retiros = liquidaciones y retiros del ahorro; el saldo anterior incluye los saldos iniciales capturados.
         Salen los empleados con movimientos en el período o con saldo distinto de cero. Un saldo negativo indica retiros sin las aportaciones registradas en esta base.</div>
+<?php } ?>
+<?php
+/* =================== INCIDENCIAS =================== */ if ($reporte === 'incidencias') {
+    $varios = !empty($varios);
+    $cabI = '<thead><tr><th style="width:62px">Fecha</th><th style="width:55px">Número</th><th>Nombre</th><th>Tipo de incidencia</th>'
+        . ($varios ? '<th>Reg. patronal</th>' : '') . '<th class="n">Sueldo diario</th><th class="n">Salario integrado</th><th class="n">Variable diario</th>'
+        . '<th>Tipo salario</th><th>Causa de baja / nuevo registro</th><th>Usuario</th></tr></thead>';
+    $filaI = function ($e) use ($h, $m, $fe, $varios) {
+        $extra = $e['tipo'] === 'B' ? $e['causa'] . ($e['defuncion'] ? ' (' . $fe($e['defuncion']) . ')' : '') : ($e['tipo'] === 'P' ? 'Nuevo: ' . $e['nuevoRegistro'] : '');
+        return '<tr><td>' . $fe($e['fecha']) . '</td><td>' . $h($e['numero']) . '</td><td>' . $h($e['nombre']) . ($e['estatus'] === 'B' ? ' <i>(baja)</i>' : '') . '</td>'
+            . '<td' . ($e['tipo'] === 'B' ? ' style="color:#a00"' : '') . '>' . $h($e['tipoNombre']) . '</td>' . ($varios ? '<td>' . $h($e['registro']) . '</td>' : '')
+            . '<td class="n">' . $m($e['sd']) . '</td><td class="n">' . $m($e['sdi']) . '</td><td class="n">' . ($e['variable'] ? $m($e['variable']) : '') . '</td>'
+            . '<td>' . $h($e['tipoSalario']) . '</td><td>' . $h($extra) . '</td><td>' . $h($e['usuario']) . '</td></tr>';
+    };
+    $cuenta = function ($lista) { $t = array(); foreach ($lista as $e) $t[$e['tipoNombre']] = (isset($t[$e['tipoNombre']]) ? $t[$e['tipoNombre']] : 0) + 1;
+        $r = array(); foreach ($t as $k => $n) $r[] = $k . ': ' . $n; return implode(' · ', $r); };
+    $cols = $varios ? 11 : 10;
+    if (!$empleados) { ?><div class="nota" style="color:#a00">No hay incidencias en el período<?php echo $grupoTexto ? ' para ' . $h($grupoTexto) : ''; ?>.</div><?php }
+    elseif (!$o['soloTotales']) { $primero = true;
+        foreach ($grupos as $g => $lista) { ?>
+    <?php if ($clave) { ?><div class="grupo<?php echo !$primero && $o['paginaNueva'] ? ' salto' : ''; ?>"><?php echo $etiqCorte . ': ' . $h($g ?: 'Sin ' . strtolower($etiqCorte)); ?></div><?php } ?>
+    <table class="chica"><?php echo $cabI; ?>
+        <?php foreach ($lista as $e) echo $filaI($e); ?>
+        <tr class="tot"><td colspan="<?php echo $cols; ?>"><?php echo ($clave ? 'Total ' . $h($g ?: 'sin ' . strtolower($etiqCorte)) : 'Total') . ': ' . count($lista) . ' incidencias — ' . $h($cuenta($lista)); ?></td></tr>
+    </table>
+    <?php $primero = false; } }
+    if ($empleados) { ?>
+    <div class="sec<?php echo !$o['soloTotales'] && $o['paginaNueva'] ? ' salto' : ''; ?>">Totales por tipo de incidencia</div>
+    <table class="chica" style="width:auto">
+        <thead><tr><th>Tipo de incidencia</th><th class="n">Incidencias</th></tr></thead>
+        <?php foreach (NominaReportesModel::$tiposIncidencia as $k => $t) if (!empty($porTipo[$k])) { ?>
+        <tr><td><?php echo $h($t); ?></td><td class="n"><?php echo (int) $porTipo[$k]; ?></td></tr>
+        <?php } ?>
+        <tr class="tot"><td>Total</td><td class="n"><?php echo count($empleados); ?></td></tr>
+    </table>
+    <?php } ?>
+    <div class="nota">Incidencias registradas en Microsip con fecha dentro del período, ordenadas por fecha. En las bajas no aplican los salarios;
+        la causa es la del catálogo del IMSS. El registro patronal de los filtros es el de la incidencia.</div>
 <?php } ?>
 </div>
 </body></html>
