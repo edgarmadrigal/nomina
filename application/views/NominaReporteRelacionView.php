@@ -11,6 +11,7 @@
  *   ahorro     = Ahorro de los empleados: estado de cuenta por concepto de ahorro en el período (NominaReportesModel::ahorro)
  *   incidencias = Incidencias: ingresos, reingresos, bajas, cambios de salario y de registro patronal (NominaReportesModel::incidencias)
  *   ptu        = PTU del ejercicio: pagos de las nóminas de reparto de utilidades del año (NominaReportesModel::ptu)
+ *   vacaciones = Períodos vacacionales: días de vacaciones por año de servicio, disfrutados y pendientes (NominaReportesModel::periodosVacacionales)
  *   ptudet     = Determinación del reparto de utilidades de una nómina de PTU (NominaReportesModel::determinacionPtu)
  *   cfdicancel = CFDI cancelados de pagos de nómina, por fecha de cancelación (NominaReportesModel::cfdiCancelados)
  */
@@ -21,7 +22,7 @@ $h = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); 
 $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
 $formas = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
 $titulos = array('moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
-    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina', 'ptudet' => 'Determinación del reparto de utilidades');
+    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina', 'ptudet' => 'Determinación del reparto de utilidades', 'vacaciones' => 'Períodos vacacionales');
 $porPeriodo = isset($periodo);
 $o = $opciones; $n = $nomina; $titulo = $titulos[$reporte];
 $porDepto = $o['orden'] === 'departamento';
@@ -72,11 +73,12 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
             <div class="tit"><?php echo $h($titulo); ?></div>
             <?php if ($porPeriodo) { ?><div>Período del <?php echo $fe($periodo['del']); ?> al <?php echo $fe($periodo['al']); ?> (<?php echo $reporte === 'incidencias' ? 'fecha de la incidencia' : ($reporte === 'cfdicancel' ? 'fecha de cancelación' : 'fecha de pago'); ?>)</div>
             <?php if ($reporte === 'incidencias' && $o['tipoInc'] !== '' && isset(NominaReportesModel::$tiposIncidencia[$o['tipoInc']])) { ?><div>Tipo de incidencia: <?php echo $h(NominaReportesModel::$tiposIncidencia[$o['tipoInc']]); ?></div><?php } ?>
+            <?php } elseif ($reporte === 'vacaciones') { ?><div>Al <?php echo $fe($vacaciones['corte']); ?> — <?php echo $vacaciones['periodos'] > 0 ? ($vacaciones['periodos'] == 1 ? 'el último período' : 'los ' . (int) $vacaciones['periodos'] . ' últimos períodos') : 'todos los períodos'; ?></div>
             <?php } elseif ($reporte === 'ptu') { ?><div>Ejercicio de pago <?php echo (int) $ejercicio; ?> (nóminas de reparto de utilidades)</div>
             <?php } else { ?><div>Nómina <?php echo $h(isset($tipos[$n['tipo']]) ? $tipos[$n['tipo']] : $n['tipo']); ?> <?php echo $h($n['frecuencia']); ?>
                 <?php if ($n['del']) { ?>del <?php echo $fe($n['del']); ?> al <?php echo $fe($n['al']); ?><?php } ?></div><?php } ?>
             <?php if ($grupoTexto) { ?><div><?php echo $h($grupoTexto); ?></div><?php } ?></div>
-        <div style="text-align:right"><?php if (!$porPeriodo && $reporte !== 'ptu') { ?>Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br><?php } ?>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
+        <div style="text-align:right"><?php if (!$porPeriodo && !in_array($reporte, array('ptu', 'vacaciones'), true)) { ?>Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br><?php } ?>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
     </div>
 
 <?php /* =================== DESGLOSE DE MONEDA =================== */ if ($reporte === 'moneda') {
@@ -484,6 +486,52 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     <div class="nota">Pagos de las nóminas de reparto de utilidades (tipo R) de Microsip con fecha de pago en el ejercicio. PTU = percepciones de tipo SAT 003;
         otras percepciones y otras deducciones = el resto del pago (subsidio, pensión alimenticia, etc.); neto = percepciones − deducciones.
         <?php if (!empty($noAplicados)) { ?><b><?php echo (int) $noAplicados; ?> pago(s) todavía no están aplicados.</b><?php } ?></div>
+<?php } ?>
+<?php
+/* =================== PERÍODOS VACACIONALES =================== */ if ($reporte === 'vacaciones') {
+    $T = $totales;
+    $d2 = function ($v) { return $v === null ? '' : (rtrim(rtrim(number_format((float) $v, 2), '0'), '.') ?: '0'); };
+    $cabV = '<thead><tr><th style="width:55px">Número</th><th>Nombre</th><th>Ingreso</th><th class="n">Años</th><th>Período (año de servicio)</th>'
+        . '<th class="n">Derecho</th><th class="n">Prima vac.</th><th class="n">Disfrutados</th><th class="n">Pendientes</th></tr></thead>';
+    $filasV = function ($e) use ($h, $fe, $d2) {
+        $n = max(1, count($e['periodos'])); $r = '';
+        $cab = '<td rowspan="' . $n . '">' . $h($e['numero']) . '</td><td rowspan="' . $n . '">' . $h($e['nombre']) . ($e['estatus'] === 'I' ? ' <i>(inactivo)</i>' : '')
+            . ($e['sinTabla'] ? '<br><span style="color:#a00">Sin tabla de antigüedades</span>' : '') . '</td><td rowspan="' . $n . '">' . $fe($e['ingreso']) . '</td>'
+            . '<td class="n" rowspan="' . $n . '">' . (int) $e['antiguedad'] . '</td>';
+        if (!$e['periodos']) return '<tr>' . $cab . '<td colspan="5"><i>Menos de un año: todavía sin derecho' . ($e['adelantados'] > 0 ? ' (' . $d2($e['adelantados']) . ' días adelantados)' : '') . '</i></td></tr>';
+        foreach ($e['periodos'] as $i => $p) {
+            $pe = $p['pendientes'];
+            $r .= '<tr>' . ($i === 0 ? $cab : '') . '<td>Año ' . (int) $p['anio'] . ': ' . $fe($p['inicio']) . ' – ' . $fe($p['fin']) . ($p['enCurso'] ? ' <i>(en curso)</i>' : '') . '</td>'
+                . '<td class="n">' . $d2($p['derecho']) . '</td><td class="n">' . ($p['prima'] !== null ? $d2($p['prima']) . '%' : '') . '</td><td class="n">' . $d2($p['disfrutados']) . '</td>'
+                . '<td class="n"' . ($pe !== null && $pe < 0 ? ' style="color:#a00"' : '') . '>' . ($pe !== null && $pe > 0 ? '<b>' . $d2($pe) . '</b>' : $d2($pe)) . '</td></tr>';
+        }
+        return $r;
+    };
+    $sumV = function ($lista) { $t = array('n' => 0, 'derecho' => 0, 'disfrutados' => 0, 'pendientes' => 0);
+        foreach ($lista as $e) { $t['n']++; $t['pendientes'] += $e['pendientes']; foreach ($e['periodos'] as $p) { $t['derecho'] += (float) $p['derecho']; $t['disfrutados'] += $p['disfrutados']; } } return $t; };
+    $filaTV = function ($txt, $t) use ($d2) {
+        return '<tr class="tot"><td colspan="5">' . $txt . ' (' . $t['n'] . ' empleados)</td><td class="n">' . $d2($t['derecho']) . '</td><td></td><td class="n">' . $d2($t['disfrutados']) . '</td><td class="n">' . $d2($t['pendientes']) . '</td></tr>';
+    };
+    if (!$empleados) { ?><div class="nota" style="color:#a00">No hay empleados<?php echo $grupoTexto ? ' para ' . $h($grupoTexto) : ''; ?> con los filtros indicados.</div><?php }
+    elseif (!$o['soloTotales']) { $primero = true;
+        foreach ($grupos as $g => $lista) { ?>
+    <?php if ($clave) { ?><div class="grupo<?php echo !$primero && $o['paginaNueva'] ? ' salto' : ''; ?>"><?php echo $etiqCorte . ': ' . $h($g ?: 'Sin ' . strtolower($etiqCorte)); ?></div><?php } ?>
+    <table class="chica"><?php echo $cabV; ?>
+        <?php foreach ($lista as $e) echo $filasV($e); ?>
+        <?php echo $filaTV($clave ? 'Total ' . $h($g ?: 'sin ' . strtolower($etiqCorte)) : 'Total', $sumV($lista)); ?>
+    </table>
+    <?php $primero = false; } }
+    if ($empleados) { ?>
+    <div class="sec<?php echo !$o['soloTotales'] && $o['paginaNueva'] ? ' salto' : ''; ?>">Totales</div>
+    <table class="chica" style="width:auto">
+        <thead><tr><th class="n">Empleados</th><th class="n">Días de derecho</th><th class="n">Disfrutados</th><th class="n">Pendientes</th></tr></thead>
+        <tr class="tot"><td class="n"><?php echo (int) $T['empleados']; ?></td><td class="n"><?php echo $d2($T['derecho']); ?></td><td class="n"><?php echo $d2($T['disfrutados']); ?></td><td class="n"><?php echo $d2($T['pendientes']); ?></td></tr>
+    </table>
+    <?php if ($T['sinTabla']) { ?><div class="nota" style="color:#a00"><?php echo (int) $T['sinTabla']; ?> empleado(s) sin tabla de antigüedades: no se puede calcular su derecho.</div><?php } ?>
+    <?php } ?>
+    <div class="nota">Cada aniversario de la fecha de ingreso da los días de vacaciones de la tabla de antigüedades del empleado para ese año de servicio;
+        se cuentan como disfrutadas las vacaciones capturadas en Microsip con fecha inicial dentro del año que sigue al aniversario. Pendientes negativos = días adelantados.
+        La tabla vigente aplica a todos los períodos (para los anteriores a 2023 la ley daba menos días); las vacaciones capturadas en Microsip empiezan en 2013.</div>
 <?php } ?>
 <?php
 /* =================== DETERMINACIÓN DEL REPARTO DE UTILIDADES =================== */ if ($reporte === 'ptudet') {

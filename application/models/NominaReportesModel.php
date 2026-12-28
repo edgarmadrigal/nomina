@@ -476,6 +476,74 @@ class NominaReportesModel extends CI_Model {
                 'grupo' => $enGrupo !== null));
     }
 
+    /**
+     * Períodos vacacionales (como Microsip, calculados: la tabla PERIODOS_VAC de Microsip está vacía en todas las empresas).
+     * Cada año de servicio cumplido (aniversario de FECHA_INGRESO) da derecho a los días de vacaciones de la tabla de antigüedades
+     * del empleado (TABLAS_NO_DET.CUOTA1 con LIMITE_INFERIOR <= años); se disfrutan en el año que sigue al aniversario:
+     * disfrutados = VACACIONES con fecha inicial en [aniversario, siguiente aniversario). El período en curso es el del último aniversario.
+     * @param array $o grupo/valor, orden, estatus (A | AI), periodos (cuántos de los últimos; 0 = todos), soloPendientes, corte (Y-m-d)
+     */
+    public function periodosVacacionales($empresa, array $o)
+    {
+        $corte = isset($o['corte']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $o['corte']) ? $o['corte'] : date('Y-m-d');
+        $nPer = isset($o['periodos']) ? (int) $o['periodos'] : 3;
+        $w = str_replace('p.', 'e.', self::filtroGrupo($o));
+        $w .= (isset($o['estatus']) && $o['estatus'] === 'AI') ? " AND e.ESTATUS IN ('A', 'I')" : " AND e.ESTATUS = 'A'";
+        $emps = $this->oq($empresa, "SELECT e.EMPLEADO_ID AS EID, TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.ESTATUS AS EST, " .
+            "e.FECHA_INGRESO AS FING, e.TABLA_ANTIG_ID AS TABLA, dp.NOMBRE AS DEPTO, pu.NOMBRE AS PUESTO FROM EMPLEADOS e " .
+            "LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID LEFT JOIN PUESTOS_NO pu ON pu.PUESTO_NO_ID = e.PUESTO_NO_ID " .
+            "WHERE e.FECHA_INGRESO IS NOT NULL AND e.FECHA_INGRESO <= '$corte'$w");
+        $tablas = array(); $ids = array();
+        foreach ($emps as $e) if ($e['TABLA']) $ids[(int) $e['TABLA']] = true;
+        if ($ids) foreach ($this->oq($empresa, "SELECT d.TABLA_NO_ID AS T, d.LIMITE_INFERIOR AS LI, d.CUOTA1 AS DIAS, d.PCTJE1 AS PRIMA FROM TABLAS_NO_DET d " .
+                     "WHERE d.TABLA_NO_ID IN (" . implode(',', array_keys($ids)) . ") ORDER BY d.TABLA_NO_ID, d.LIMITE_INFERIOR") as $r)
+            $tablas[(int) $r['T']][] = array('desde' => (float) $r['LI'], 'dias' => (float) $r['DIAS'], 'prima' => (float) $r['PRIMA']);
+        // Vacaciones de esos empleados (las del período más antiguo que se muestra en adelante)
+        $vac = array();
+        $desde = $nPer > 0 ? date('Y-m-d', strtotime($corte . ' -' . ($nPer + 1) . ' years')) : '1900-01-01';
+        foreach ($this->oq($empresa, "SELECT v.EMPLEADO_ID AS EID, v.FECHA_INICIAL AS F, v.DIAS AS D FROM VACACIONES v JOIN EMPLEADOS e ON e.EMPLEADO_ID = v.EMPLEADO_ID " .
+                     "WHERE v.FECHA_INICIAL >= '$desde' AND v.FECHA_INICIAL <= '$corte'$w") as $r)
+            $vac[(int) $r['EID']][] = array(self::f($r['F']), (float) $r['D']);
+        $aniv = function ($ing, $k) {   // k-ésimo aniversario (29 de febrero → 28 en años no bisiestos)
+            $y = (int) substr($ing, 0, 4) + $k; $md = substr($ing, 5);
+            if ($md === '02-29' && !checkdate(2, 29, $y)) $md = '02-28';
+            return $y . '-' . $md;
+        };
+        $lista = array(); $tot = array('empleados' => 0, 'derecho' => 0, 'disfrutados' => 0, 'pendientes' => 0, 'sinTabla' => 0);
+        foreach ($emps as $e) {
+            $id = (int) $e['EID']; $ing = self::f($e['FING']); $tabla = isset($tablas[(int) $e['TABLA']]) ? $tablas[(int) $e['TABLA']] : null;
+            $anios = 0; while ($aniv($ing, $anios + 1) <= $corte) $anios++;
+            $periodos = array(); $antesPrimero = 0;
+            $k0 = $nPer > 0 ? max(1, $anios - $nPer + 1) : 1;
+            for ($k = $k0; $k <= $anios; $k++) {
+                $ini = $aniv($ing, $k); $fin = $aniv($ing, $k + 1);
+                $der = null; $prima = null;
+                if ($tabla) foreach ($tabla as $t) if ($t['desde'] <= $k) { $der = $t['dias']; $prima = $t['prima']; }
+                $dis = 0; foreach (isset($vac[$id]) ? $vac[$id] : array() as $v) if ($v[0] >= $ini && $v[0] < $fin) $dis += $v[1];
+                $periodos[] = array('anio' => $k, 'inicio' => $ini, 'fin' => date('Y-m-d', strtotime($fin . ' -1 day')), 'enCurso' => $fin > $corte,
+                    'derecho' => $der, 'prima' => $prima, 'disfrutados' => round($dis, 2), 'pendientes' => $der === null ? null : round($der - $dis, 2));
+            }
+            // Vacaciones adelantadas: antes del primer aniversario (aún sin derecho)
+            if ($anios === 0) foreach (isset($vac[$id]) ? $vac[$id] : array() as $v) if ($v[0] >= $ing) $antesPrimero += $v[1];
+            $pend = 0; foreach ($periodos as $p) $pend += (float) $p['pendientes'];
+            if (!empty($o['soloPendientes']) && $pend <= 0) continue;
+            $x = array('numero' => $e['NUMERO'], 'nombre' => self::t($e['NOMBRE']), 'estatus' => self::t($e['EST']), 'departamento' => self::t($e['DEPTO']),
+                'puesto' => self::t($e['PUESTO']), 'ingreso' => $ing, 'antiguedad' => $anios, 'sinTabla' => !$tabla, 'periodos' => $periodos,
+                'adelantados' => round($antesPrimero, 2), 'pendientes' => round($pend, 2));
+            $lista[] = $x;
+            $tot['empleados']++; $tot['pendientes'] += $pend; if (!$tabla) $tot['sinTabla']++;
+            foreach ($periodos as $p) { $tot['derecho'] += (float) $p['derecho']; $tot['disfrutados'] += $p['disfrutados']; }
+        }
+        foreach (array('derecho', 'disfrutados', 'pendientes') as $k) $tot[$k] = round($tot[$k], 2);
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($lista, function ($a, $b) use ($ord) {
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            return $ord === 'nombre' ? strcmp($a['nombre'], $b['nombre']) : strnatcmp($a['numero'], $b['numero']);
+        });
+        return array('nomina' => array('id' => 0, 'pago' => $corte, 'del' => null, 'al' => null, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'empleados' => $lista, 'totales' => $tot, 'vacaciones' => array('corte' => $corte, 'periodos' => $nPer));
+    }
+
     /** Tipos de incidencia de Microsip (INCIDENCIAS.TIPO); 'P' = cambio de registro patronal (NUEVO_REG_PATRONAL_ID). */
     public static $tiposIncidencia = array('I' => 'Ingreso', 'R' => 'Reingreso', 'B' => 'Baja', 'S' => 'Cambio de salario', 'P' => 'Cambio de registro patronal');
     /** Causas de baja (catálogo del IMSS, el que usa Microsip para los avisos afiliatorios). */
