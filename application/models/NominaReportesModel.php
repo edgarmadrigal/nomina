@@ -434,6 +434,106 @@ class NominaReportesModel extends CI_Model {
             'periodo' => array('del' => $del, 'al' => $al), 'empleados' => $lista, 'porTipo' => $porTipo, 'varios' => count($regs) > 1);
     }
 
+    public static $estatusEmpleado = array('A' => 'Activo', 'I' => 'Inactivo', 'B' => 'Baja');
+    public static $estadosCiviles = array('S' => 'Soltero(a)', 'C' => 'Casado(a)', 'D' => 'Divorciado(a)', 'V' => 'Viudo(a)', 'U' => 'Unión libre');
+    public static $formasPago = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
+    /** Catálogos del SAT (c_TipoContrato, c_TipoJornada, c_TipoRegimen) que guarda Microsip en el empleado. */
+    public static $contratosSat = array('01' => 'Tiempo indeterminado', '02' => 'Obra determinada', '03' => 'Tiempo determinado', '04' => 'Por temporada',
+        '05' => 'Sujeto a prueba', '06' => 'Capacitación inicial', '07' => 'Pago por hora laborada', '08' => 'Comisión laboral',
+        '09' => 'Sin relación de trabajo', '10' => 'Jubilación, pensión, retiro', '99' => 'Otro contrato');
+    public static $jornadasSat = array('01' => 'Diurna', '02' => 'Nocturna', '03' => 'Mixta', '04' => 'Por hora', '05' => 'Reducida',
+        '06' => 'Continuada', '07' => 'Partida', '08' => 'Por turnos', '99' => 'Otra jornada');
+    public static $regimenesSat = array('02' => 'Sueldos', '03' => 'Jubilados', '04' => 'Pensionados', '05' => 'Asimilados (cooperativas)',
+        '06' => 'Asimilados (sociedades y asociaciones civiles)', '07' => 'Asimilados (consejos)', '08' => 'Asimilados (comisionistas)',
+        '09' => 'Asimilados (honorarios)', '10' => 'Asimilados (acciones)', '11' => 'Asimilados (otros)', '12' => 'Jubilados o pensionados',
+        '13' => 'Indemnización o separación', '99' => 'Otro régimen');
+
+    /**
+     * Empleados (como Microsip): el catálogo de empleados con sus datos más relevantes para exportarlo a Excel,
+     * opcionalmente con los campos particulares (LIBRES_EMPLEADOS, etiquetas en ATRIBUTOS).
+     * @param array $o grupo/valor, orden (numero|nombre|departamento), estatus (A activos | AI activos e inactivos | T todos), particulares
+     */
+    public function empleados($empresa, array $o)
+    {
+        $w = str_replace('p.', 'e.', self::filtroGrupo($o));
+        $est = isset($o['estatus']) ? $o['estatus'] : 'A';
+        if ($est === 'A') $w .= " AND e.ESTATUS = 'A'"; elseif ($est === 'AI') $w .= " AND e.ESTATUS IN ('A', 'I')";
+        $part = array(); $selLib = ''; $joinLib = '';
+        if (!empty($o['particulares'])) {
+            foreach ($this->oq($empresa, "SELECT a.NOMBRE AS NOMBRE, a.NOMBRE_COLUMNA AS COL, a.TIPO AS TIPO, a.ESCALA AS ESC FROM ATRIBUTOS a " .
+                         "WHERE a.CLAVE_OBJETO = 'EMPLEADOS' ORDER BY a.POSICION") as $a) {
+                $col = strtoupper(trim((string) $a['COL']));
+                if (!preg_match('/^[A-Z][A-Z0-9_]*$/', $col)) continue;
+                $k = 'LIB' . count($part);
+                $part[] = array('k' => $k, 'nombre' => self::t($a['NOMBRE']), 'tipo' => self::t($a['TIPO']), 'escala' => (int) $a['ESC']);
+                $selLib .= ", l.$col AS $k";
+            }
+            if ($part) $joinLib = ' LEFT JOIN LIBRES_EMPLEADOS l ON l.EMPLEADO_ID = e.EMPLEADO_ID';
+        }
+        $rows = $this->oq($empresa,
+            "SELECT e.EMPLEADO_ID AS ID, TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.APELLIDO_PATERNO AS AP, e.APELLIDO_MATERNO AS AM, " .
+            "e.NOMBRES AS NOMBRES, e.ESTATUS AS EST, e.FECHA_INGRESO AS FING, " .
+            "(SELECT MAX(i.FECHA) FROM INCIDENCIAS i WHERE i.EMPLEADO_ID = e.EMPLEADO_ID AND i.TIPO = 'B') AS FBAJA, " .
+            "dp.NOMBRE AS DEPTO, pu.NOMBRE AS PUESTO, fr.NOMBRE AS FREC, TRIM(rp.NUM_REG_PATRONAL) AS REGP, tu.NOMBRE AS TURNO, " .
+            "j.NOMBRE_COMPLETO AS JEFE, e.ES_JEFE AS ESJEFE, e.CONTRATO_SAT AS CONTRATO, e.JORNADA_SAT AS JSAT, e.JORNADA AS JHRS, " .
+            "e.REGIMEN_FISCAL AS REGF, e.ES_SINDICALIZADO AS SIND, e.FORMA_PAGO AS FPAGO, e.TIPO_SALARIO AS TSAL, e.SALARIO_DIARIO AS SD, " .
+            "e.SALARIO_HORA AS SH, e.SALARIO_INTEG AS SDI, e.PCTJE_INTEG AS PCT, e.ZONA_SALMIN AS ZONA, ta.NOMBRE AS TANTIG, " .
+            "g.NOMBRE AS GRUPOPE, e.NUM_CTABAN_PAGO_ELECT AS CUENTA, e.RFC AS RFC, e.CURP AS CURP, e.REG_IMSS AS IMSS, e.UNIDAD_MEDICA AS UMF, " .
+            "e.SEXO AS SEXO, e.FECHA_NACIMIENTO AS FNAC, cn.NOMBRE AS CNAC, en.NOMBRE AS ENAC, e.ESTADO_CIVIL AS ECIVIL, e.NUM_HIJOS AS HIJOS, " .
+            "e.NOMBRE_PADRE AS PADRE, e.NOMBRE_MADRE AS MADRE, e.NOMBRE_CALLE AS CALLE, e.NUM_EXTERIOR AS NEXT, e.NUM_INTERIOR AS NINT, " .
+            "e.COLONIA AS COLONIA, e.POBLACION AS POBL, ci.NOMBRE AS CIUDAD, es.NOMBRE AS ESTADO, e.CODIGO_POSTAL AS CP, " .
+            "e.TELEFONO1 AS TEL1, e.TELEFONO2 AS TEL2, e.EMAIL AS EMAIL, e.PTU AS PTU, e.IMSS AS CIMSS, e.PENSIONADO AS PENS$selLib " .
+            "FROM EMPLEADOS e LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID LEFT JOIN PUESTOS_NO pu ON pu.PUESTO_NO_ID = e.PUESTO_NO_ID " .
+            "LEFT JOIN FRECUENCIAS_PAGO fr ON fr.FREPAG_ID = e.FREPAG_ID LEFT JOIN REG_PATRONALES rp ON rp.REG_PATRONAL_ID = e.REG_PATRONAL_ID " .
+            "LEFT JOIN TURNOS tu ON tu.TURNO_ID = e.TURNO_ID LEFT JOIN EMPLEADOS j ON j.EMPLEADO_ID = e.JEFE_INMEDIATO_ID " .
+            "LEFT JOIN GRUPOS_PAGOS_ELECT g ON g.GRUPO_PAGO_ELECT_ID = e.GRUPO_PAGO_ELECT_ID LEFT JOIN TABLAS_NO ta ON ta.TABLA_NO_ID = e.TABLA_ANTIG_ID " .
+            "LEFT JOIN CIUDADES ci ON ci.CIUDAD_ID = e.CIUDAD_ID LEFT JOIN ESTADOS es ON es.ESTADO_ID = ci.ESTADO_ID " .
+            "LEFT JOIN CIUDADES cn ON cn.CIUDAD_ID = e.CIUDAD_NACIMIENTO_ID LEFT JOIN ESTADOS en ON en.ESTADO_ID = cn.ESTADO_ID$joinLib " .
+            "WHERE 1 = 1$w");
+        $cat = function ($lista, $v) { $v = self::t($v); return $v !== null && $v !== '' && isset($lista[$v]) ? $lista[$v] : (string) $v; };
+        $sat = function ($v) { $v = trim((string) $v); return $v === '' ? '' : str_pad($v, 2, '0', STR_PAD_LEFT); };
+        $sn = function ($v) { $v = self::t($v); return $v === 'S' || $v === '1' || $v === 1 ? 'Sí' : ($v === null || $v === '' ? '' : 'No'); };
+        $num = function ($v) { return $v === null || $v === '' ? null : (float) $v; };
+        $emps = array(); $porEstatus = array();
+        foreach ($rows as $r) {
+            $estatus = self::t($r['EST']);
+            $e = array('numero' => $r['NUMERO'], 'nombre' => self::t($r['NOMBRE']), 'paterno' => self::t($r['AP']), 'materno' => self::t($r['AM']),
+                'nombres' => self::t($r['NOMBRES']), 'estatus' => $cat(self::$estatusEmpleado, $estatus), 'ingreso' => self::f($r['FING']),
+                'baja' => $estatus !== 'A' ? self::f($r['FBAJA']) : null,
+                'departamento' => self::t($r['DEPTO']), 'puesto' => self::t($r['PUESTO']), 'frecuencia' => self::t($r['FREC']),
+                'registro' => self::t($r['REGP']), 'turno' => self::t($r['TURNO']), 'jefe' => self::t($r['JEFE']), 'esJefe' => $sn($r['ESJEFE']),
+                'contrato' => $cat(self::$contratosSat, $sat($r['CONTRATO'])), 'jornada' => $cat(self::$jornadasSat, $sat($r['JSAT'])),
+                'horasJornada' => $num($r['JHRS']), 'regimen' => $cat(self::$regimenesSat, $sat($r['REGF'])), 'sindicalizado' => $sn($r['SIND']),
+                'formaPago' => $cat(self::$formasPago, $r['FPAGO']), 'tipoSalario' => $cat(self::$tiposSalario, $r['TSAL']),
+                'sd' => $num($r['SD']), 'sh' => $num($r['SH']), 'sdi' => $num($r['SDI']), 'pctInteg' => $num($r['PCT']),
+                'zona' => self::t($r['ZONA']), 'tablaAntig' => self::t($r['TANTIG']), 'grupoPago' => self::t($r['GRUPOPE']),
+                'cuenta' => self::t($r['CUENTA']), 'rfc' => self::t($r['RFC']), 'curp' => self::t($r['CURP']), 'imss' => self::t($r['IMSS']),
+                'umf' => self::t($r['UMF']), 'sexo' => $cat(array('M' => 'Masculino', 'F' => 'Femenino'), $r['SEXO']),
+                'nacimiento' => self::f($r['FNAC']), 'lugarNac' => trim(self::t($r['CNAC']) . (self::t($r['ENAC']) ? ', ' . self::t($r['ENAC']) : ''), ', '),
+                'estadoCivil' => $cat(self::$estadosCiviles, $r['ECIVIL']), 'hijos' => $r['HIJOS'] === null ? null : (int) $r['HIJOS'],
+                'padre' => self::t($r['PADRE']), 'madre' => self::t($r['MADRE']), 'calle' => self::t($r['CALLE']), 'numExt' => self::t($r['NEXT']),
+                'numInt' => self::t($r['NINT']), 'colonia' => self::t($r['COLONIA']), 'poblacion' => self::t($r['POBL']), 'ciudad' => self::t($r['CIUDAD']),
+                'estado' => self::t($r['ESTADO']), 'cp' => self::t($r['CP']), 'tel1' => self::t($r['TEL1']), 'tel2' => self::t($r['TEL2']),
+                'email' => self::t($r['EMAIL']), 'ptu' => $sn($r['PTU']), 'cotizaImss' => $sn($r['CIMSS']), 'pensionado' => $sn($r['PENS']),
+                'particulares' => array());
+            foreach ($part as $p) {
+                $v = $r[$p['k']];
+                if ($p['tipo'] === 'F') $v = self::f($v);
+                elseif ($p['tipo'] === 'N') $v = $v === null || $v === '' ? null : (float) $v;
+                else $v = self::t($v);
+                $e['particulares'][] = $v;
+            }
+            $emps[] = $e;
+            $porEstatus[$e['estatus']] = (isset($porEstatus[$e['estatus']]) ? $porEstatus[$e['estatus']] : 0) + 1;
+        }
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($emps, function ($a, $b) use ($ord) {
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            return $ord === 'nombre' ? strcmp($a['nombre'], $b['nombre']) : strnatcmp($a['numero'], $b['numero']);
+        });
+        return array('empleados' => $emps, 'particulares' => $part, 'porEstatus' => $porEstatus, 'estatus' => $est);
+    }
+
     /**
      * Impuestos de nómina / Subsidio para el empleo (como Microsip): por empleado, de los pagos con fecha dentro del período
      * (mismo año). ISR retenido = conceptos con ID_INTERNO 8; SUBEM entregado = ID_INTERNO 7; SUBEM aplicado = PAGOS_NOMINA.CAS_APLICADO;

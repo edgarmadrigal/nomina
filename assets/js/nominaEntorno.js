@@ -163,10 +163,12 @@ $(function () {
     /* ---------- reportes (Datos para la impresión) ---------- */
     var repOpc = {}, REPORTES = { listado: 'Listado de la nómina', tabular: 'Listado de la nómina tabular', moneda: 'Desglose de moneda',
         pagos: 'Relación de pagos de nómina', relaciones: 'Relaciones de la nómina', aguinaldo: 'Determinación de los días de aguinaldo',
-        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados', incidencias: 'Incidencias', ptu: 'PTU del ejercicio' };
+        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados', incidencias: 'Incidencias', ptu: 'PTU del ejercicio', empleados: 'Empleados' };
     var POR_EJERCICIO = { ptu: 'R' };   // por año de pago de las nóminas de ese tipo (como Microsip)
     var POR_PERIODO = { impuestos: 1, subsidio: 1, auxiliares: 1, ahorro: 1, incidencias: 1 };   // por rango de fechas (de pago o de la incidencia), no por una nómina
     var CUALQUIER_ANIO = { incidencias: 1 };   // período que puede abarcar varios años
+    var SIN_NOMINA = { empleados: 1 };   // del catálogo de empleados, no de una nómina
+    var EXCEL = { tabular: 1, empleados: 1 };   // se descargan como Excel
     var TIPO_REPORTE = { aguinaldo: 'A' };   // reportes que solo aplican a un tipo de nómina (como Microsip)
     var TIPO_NOM = ETIQ.tiponom;
     function llenarValor() {
@@ -189,7 +191,8 @@ $(function () {
                 if (!anios.length) { aviso(REPORTES[clave], 'La empresa no tiene nóminas de ' + (TIPO_NOM[POR_EJERCICIO[clave]] || POR_EJERCICIO[clave]).toLowerCase() + ' calculadas en Microsip.', 'info'); return; }
                 $('#msRepEjercicio').html(anios.map(function (y) { return '<option value="' + y + '">' + y + '</option>'; }).join(''));
             }
-            if (!noms.length) { aviso(REPORTES[clave], TIPO_REPORTE[clave] ? 'La empresa no tiene nóminas de ' + (TIPO_NOM[TIPO_REPORTE[clave]] || TIPO_REPORTE[clave]).toLowerCase() + ' calculadas en Microsip.' : 'La empresa no tiene nóminas calculadas en Microsip.', 'info'); return; }
+            var sinNom = !!SIN_NOMINA[clave];
+            if (!noms.length && !sinNom) { aviso(REPORTES[clave], TIPO_REPORTE[clave] ? 'La empresa no tiene nóminas de ' + (TIPO_NOM[TIPO_REPORTE[clave]] || TIPO_REPORTE[clave]).toLowerCase() + ' calculadas en Microsip.' : 'La empresa no tiene nóminas calculadas en Microsip.', 'info'); return; }
             $('#msRepTitulo').text(REPORTES[clave] + ' — Datos para la impresión');
             $('#msRepForm [name="empresa"]').val(emp);
             $('#msRepForm [name="reporte"]').val(clave);
@@ -200,7 +203,7 @@ $(function () {
             // Como Microsip: la nómina seleccionada en la carpeta de aperturas
             if (actual === 'aperturas' && sel >= 0 && vista[sel] && $('#msRepNomina option[value="' + vista[sel].ID + '"]').length) $('#msRepNomina').val(vista[sel].ID);
             var tab = clave === 'tabular', per = !!POR_PERIODO[clave];
-            $('#msRepNomFs').toggleClass('ms-oculto', per || eje); $('#msRepNomina').prop('disabled', per || eje);
+            $('#msRepNomFs').toggleClass('ms-oculto', per || eje || sinNom); $('#msRepNomina').prop('disabled', per || eje || sinNom);
             $('#msRepEjeFs').toggleClass('ms-oculto', !eje); $('#msRepEjercicio').prop('disabled', !eje);
             $('#msRepPeriodo').toggleClass('ms-oculto', !per); $('#msRepDel, #msRepAl').prop('disabled', !per);
             $('#msRepPerLeyenda').text(clave === 'incidencias' ? 'Período (fecha de la incidencia)' : 'Período (fecha de pago, del mismo año)');
@@ -216,7 +219,7 @@ $(function () {
             if (clave !== 'pagos' && $('#msRepOrden').val() === 'cuenta') $('#msRepOrden').val('numero');
             $('#msRepPagNueva').text(clave === 'relaciones' ? 'Página nueva por concepto' : (clave === 'listado' ? 'Página nueva' : (clave === 'auxiliares' ? 'Página nueva por empleado' : 'Página nueva por grupo')));
             $('#msRepConcepto').html((o.conceptos || []).map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.nombre) + '</option>'; }).join(''));
-            $('#msRepVer').html(tab ? '<i class="fa fa-file-excel-o"></i> Generar Excel' : '<i class="fa fa-eye"></i> Vista previa');
+            $('#msRepVer').html(EXCEL[clave] ? '<i class="fa fa-file-excel-o"></i> Generar Excel' : '<i class="fa fa-eye"></i> Vista previa');
             llenarValor();
             $('#msReporte').modal('show');
         };

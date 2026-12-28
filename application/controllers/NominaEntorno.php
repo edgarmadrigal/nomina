@@ -61,14 +61,14 @@ class NominaEntorno extends CI_Controller {
 
     /**
      * Vista previa / impresión de un reporte (se abre en otra pestaña) o su archivo de Excel.
-     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro|incidencias|ptu), nomina (o del/al para impuestos, subsidio, auxiliares, ahorro e incidencias; ejercicio para ptu), tipoInc, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
+     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro|incidencias|ptu|empleados), nomina (o del/al para impuestos, subsidio, auxiliares, ahorro e incidencias; ejercicio para ptu; nada para empleados), tipoInc, estatusEmp, particulares, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
      */
     public function reporte()
     {
         if (function_exists('session_write_close')) session_write_close();
         $p = $this->input->post();
         $empresa = (int) $p['empresa'];
-        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias', 'ptu'), true) ? $p['reporte'] : 'listado';
+        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias', 'ptu', 'empleados'), true) ? $p['reporte'] : 'listado';
         $si = function ($k) use ($p) { return !empty($p[$k]) && $p[$k] !== '0'; };
         $soloListado = $reporte === 'listado';
         $o = array('grupo' => isset($p['grupo']) ? $p['grupo'] : 'todos', 'valor' => isset($p['valor']) ? $p['valor'] : '',
@@ -85,6 +85,10 @@ class NominaEntorno extends CI_Controller {
                 $d = $this->NominaReportesModel->impuestos($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
                 // Subsidio para el empleo: solo a quienes se les aplicó o entregó SUBEM
                 if ($reporte === 'subsidio') $d['empleados'] = array_values(array_filter($d['empleados'], function ($e) { return $e['subeAplicado'] > 0 || $e['subeEntregado'] > 0; }));
+            } elseif ($reporte === 'empleados') {
+                $o['estatus'] = isset($p['estatusEmp']) && in_array($p['estatusEmp'], array('A', 'AI', 'T'), true) ? $p['estatusEmp'] : 'A';
+                $o['particulares'] = $si('particulares');
+                $d = $this->NominaReportesModel->empleados($empresa, $o);
             } elseif ($reporte === 'ptu') {
                 $d = $this->NominaReportesModel->ptu($empresa, isset($p['ejercicio']) ? (int) $p['ejercicio'] : 0, $o);
             } elseif ($reporte === 'incidencias') {
@@ -105,6 +109,7 @@ class NominaEntorno extends CI_Controller {
         foreach ($this->NominaModel->empresas() as $e) if ((int) $e['id'] === $empresa) $empresaNombre = $e['nombre'];
         $d['empresa'] = $empresaNombre; $d['opciones'] = $o; $d['grupoTexto'] = isset($p['grupoTexto']) ? $p['grupoTexto'] : '';
         if ($reporte === 'tabular') { $this->listadoTabular($d); return; }
+        if ($reporte === 'empleados') { $this->empleadosExcel($d); return; }
         if ($reporte === 'listado') { $this->load->view('NominaReporteListadoView', $d); return; }
         // Desglose de moneda / Relación de pagos de nómina / Relaciones de la nómina
         $d['reporte'] = $reporte;
@@ -173,6 +178,80 @@ class NominaEntorno extends CI_Controller {
 
         header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         header('Content-Disposition: attachment; filename="Listado de la nomina tabular ' . $n['pago'] . '.xlsx"');
+        header('Cache-Control: max-age=0');
+        PHPExcel_IOFactory::createWriter($xls, 'Excel2007')->save('php://output');
+    }
+
+    /** Empleados (como Microsip): Excel con los datos más relevantes del catálogo de empleados y, si se pide, sus campos particulares. */
+    private function empleadosExcel(array $d)
+    {
+        require_once APPPATH . '/third_party/PHPExcel.php';
+        $xls = new PHPExcel();
+        $h = $xls->getActiveSheet();
+        $h->setTitle('Empleados');
+        // clave => título, tipo (s texto tal cual, f fecha, m dinero, n número, p porcentaje, '' texto)
+        $cols = array(
+            'numero' => array('Número', 's'), 'nombre' => array('Nombre completo', ''), 'paterno' => array('Apellido paterno', ''),
+            'materno' => array('Apellido materno', ''), 'nombres' => array('Nombre(s)', ''), 'estatus' => array('Estatus', ''),
+            'ingreso' => array('Fecha de ingreso', 'f'), 'baja' => array('Fecha de baja', 'f'), 'departamento' => array('Departamento', ''),
+            'puesto' => array('Puesto', ''), 'frecuencia' => array('Frecuencia de pago', ''), 'registro' => array('Registro patronal', 's'),
+            'turno' => array('Turno', ''), 'jefe' => array('Jefe inmediato', ''), 'esJefe' => array('Es jefe', ''),
+            'contrato' => array('Tipo de contrato', ''), 'jornada' => array('Tipo de jornada', ''), 'horasJornada' => array('Horas de la jornada', 'n'),
+            'regimen' => array('Régimen', ''), 'sindicalizado' => array('Sindicalizado', ''), 'formaPago' => array('Forma de pago', ''),
+            'grupoPago' => array('Grupo de pago electrónico', ''), 'cuenta' => array('Cuenta bancaria', 's'), 'tipoSalario' => array('Tipo de salario', ''),
+            'sd' => array('Salario diario', 'm'), 'sh' => array('Salario por hora', 'm'), 'sdi' => array('Salario integrado', 'm'),
+            'pctInteg' => array('% de integración', 'n'), 'zona' => array('Zona de salario mínimo', ''), 'tablaAntig' => array('Tabla de antigüedades', ''),
+            'rfc' => array('RFC', 's'), 'curp' => array('CURP', 's'), 'imss' => array('Núm. IMSS', 's'), 'umf' => array('Unidad médica', 's'),
+            'sexo' => array('Sexo', ''), 'nacimiento' => array('Fecha de nacimiento', 'f'), 'lugarNac' => array('Lugar de nacimiento', ''),
+            'estadoCivil' => array('Estado civil', ''), 'hijos' => array('Núm. de hijos', 'n'), 'padre' => array('Nombre del padre', ''),
+            'madre' => array('Nombre de la madre', ''), 'calle' => array('Calle', ''), 'numExt' => array('Núm. exterior', 's'),
+            'numInt' => array('Núm. interior', 's'), 'colonia' => array('Colonia', ''), 'poblacion' => array('Población', ''),
+            'ciudad' => array('Ciudad', ''), 'estado' => array('Estado', ''), 'cp' => array('Código postal', 's'), 'tel1' => array('Teléfono 1', 's'),
+            'tel2' => array('Teléfono 2', 's'), 'email' => array('Correo electrónico', ''), 'ptu' => array('Participa en la PTU', ''),
+            'cotizaImss' => array('Cotiza al IMSS', ''), 'pensionado' => array('Pensionado', ''));
+        $defs = array();
+        foreach ($cols as $k => $c) $defs[] = array('t' => $c[0], 'tipo' => $c[1], 'k' => $k);
+        foreach ($d['particulares'] as $i => $p)
+            $defs[] = array('t' => $p['nombre'], 'tipo' => $p['tipo'] === 'F' ? 'f' : ($p['tipo'] === 'N' ? 'n' : 's'), 'i' => $i, 'escala' => $p['escala']);
+
+        $estatus = array('A' => 'activos', 'AI' => 'activos e inactivos', 'T' => 'todos (incluye bajas)');
+        $h->setCellValue('A1', $d['empresa']);
+        $h->setCellValue('A2', 'Empleados — ' . $estatus[$d['estatus']] . ($d['grupoTexto'] !== '' ? ' — ' . $d['grupoTexto'] : ''));
+        $h->setCellValue('A3', 'Generado el ' . date('d/m/Y H:i'));
+        $h->getStyle('A1:A2')->getFont()->setBold(true);
+        $f = 5;
+        foreach ($defs as $i => $c) $h->setCellValueByColumnAndRow($i, $f, $c['t']);
+        $ult = PHPExcel_Cell::stringFromColumnIndex(count($defs) - 1);
+        $h->getStyle("A$f:$ult$f")->applyFromArray(array('font' => array('bold' => true), 'alignment' => array('wrap' => true, 'vertical' => 'top'),
+            'fill' => array('type' => PHPExcel_Style_Fill::FILL_SOLID, 'color' => array('rgb' => 'DCE6F1'))));
+        foreach ($d['empleados'] as $e) {
+            $f++;
+            foreach ($defs as $i => $c) {
+                $v = isset($c['k']) ? $e[$c['k']] : $e['particulares'][$c['i']];
+                if ($v === null || $v === '') continue;
+                if ($c['tipo'] === 'f') $h->setCellValueByColumnAndRow($i, $f, PHPExcel_Shared_Date::stringToExcel($v));
+                elseif (in_array($c['tipo'], array('m', 'n'), true)) $h->setCellValueByColumnAndRow($i, $f, $v);
+                else $h->setCellValueExplicitByColumnAndRow($i, $f, (string) $v, PHPExcel_Cell_DataType::TYPE_STRING);
+            }
+        }
+        $ultFila = max($f, 6);
+        foreach ($defs as $i => $c) {
+            $l = PHPExcel_Cell::stringFromColumnIndex($i);
+            $k = isset($c['k']) ? $c['k'] : '';
+            $fmt = array('f' => 'dd/mm/yyyy', 'm' => '#,##0.00',
+                'n' => isset($c['escala']) ? ($c['escala'] > 0 ? '#,##0.' . str_repeat('0', $c['escala']) : '0') : ($k === 'hijos' ? '0' : '0.00'));
+            if (isset($fmt[$c['tipo']])) $h->getStyle("{$l}6:$l$ultFila")->getNumberFormat()->setFormatCode($fmt[$c['tipo']]);
+            $h->getColumnDimension($l)->setWidth($k === 'nombre' ? 38 : (in_array($k, array('calle', 'jefe', 'padre', 'madre', 'email'), true) ? 30 : 15));
+        }
+        $f++;
+        $res = array(); foreach ($d['porEstatus'] as $k => $n) $res[] = "$k: $n";
+        $h->setCellValue("B$f", count($d['empleados']) . ' empleados' . ($res && count($res) > 1 ? ' (' . implode(', ', $res) . ')' : ''));
+        $h->getStyle("B$f")->getFont()->setBold(true);
+        $h->getRowDimension(5)->setRowHeight(32);
+        $h->freezePane('C6');
+
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="Empleados ' . date('Y-m-d') . '.xlsx"');
         header('Cache-Control: max-age=0');
         PHPExcel_IOFactory::createWriter($xls, 'Excel2007')->save('php://output');
     }

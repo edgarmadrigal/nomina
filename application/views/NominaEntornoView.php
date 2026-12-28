@@ -16,7 +16,7 @@ $herramientas = array('Preferencias de la empresa', 'Período de trabajo', '-', 
 // Lo que ya existe en el sistema
 $repHechos = array('Listado de la nómina' => 'listado', 'Listado de la nómina tabular' => 'tabular', 'Desglose de moneda' => 'moneda',
     'Relación de pagos de nómina' => 'pagos', 'Relaciones de la nómina' => 'relaciones',
-    'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro', 'Incidencias' => 'incidencias', 'PTU del ejercicio' => 'ptu');
+    'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro', 'Incidencias' => 'incidencias', 'PTU del ejercicio' => 'ptu', 'Empleados' => 'empleados');
 $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de la empresa' => 'NominaCatalogos');
 ?>
 <style>
@@ -217,6 +217,10 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <select name="tipoInc" class="form-control form-control-sm" style="width:auto">
                         <option value="">Todas</option><option value="I">Ingresos</option><option value="R">Reingresos</option><option value="B">Bajas</option>
                         <option value="S">Cambios de salario</option><option value="P">Cambios de registro patronal</option></select></div>
+                <div class="d-flex align-items-center mb-2" data-rep="empleados"><span class="mr-2">Empleados:</span>
+                    <select name="estatusEmp" class="form-control form-control-sm" style="width:auto">
+                        <option value="A">Activos</option><option value="AI">Activos e inactivos</option><option value="T">Todos (incluye bajas)</option></select>
+                    <label class="mb-0 ml-3"><input type="checkbox" name="particulares" value="1"> Imprimir los campos particulares</label></div>
                 <div class="d-flex flex-wrap" style="gap:4px 14px; flex-wrap:wrap">
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="conceptos" value="1" checked> Conceptos</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="moneda" value="1"> Desglose de moneda</label>
@@ -224,7 +228,7 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
                     <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
                 </div>
-                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu"><span class="mr-2">Orden del reporte:</span>
+                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu empleados"><span class="mr-2">Orden del reporte:</span>
                     <select name="orden" id="msRepOrden" class="form-control form-control-sm" style="width:auto">
                         <option value="numero">Por número</option><option value="nombre">Por nombre</option><option value="departamento">Por departamento</option>
                         <option value="cuenta">Por cuenta bancaria (cheques y transferencias)</option></select></div>
