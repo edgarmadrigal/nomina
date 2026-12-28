@@ -11,6 +11,7 @@
  *   ahorro     = Ahorro de los empleados: estado de cuenta por concepto de ahorro en el período (NominaReportesModel::ahorro)
  *   incidencias = Incidencias: ingresos, reingresos, bajas, cambios de salario y de registro patronal (NominaReportesModel::incidencias)
  *   ptu        = PTU del ejercicio: pagos de las nóminas de reparto de utilidades del año (NominaReportesModel::ptu)
+ *   ptudet     = Determinación del reparto de utilidades de una nómina de PTU (NominaReportesModel::determinacionPtu)
  *   cfdicancel = CFDI cancelados de pagos de nómina, por fecha de cancelación (NominaReportesModel::cfdiCancelados)
  */
 $m = function ($v) { return $v === null || $v === '' ? '' : number_format((float) $v, 2); };
@@ -20,7 +21,7 @@ $h = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); 
 $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
 $formas = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
 $titulos = array('moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
-    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina');
+    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina', 'ptudet' => 'Determinación del reparto de utilidades');
 $porPeriodo = isset($periodo);
 $o = $opciones; $n = $nomina; $titulo = $titulos[$reporte];
 $porDepto = $o['orden'] === 'departamento';
@@ -483,6 +484,57 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     <div class="nota">Pagos de las nóminas de reparto de utilidades (tipo R) de Microsip con fecha de pago en el ejercicio. PTU = percepciones de tipo SAT 003;
         otras percepciones y otras deducciones = el resto del pago (subsidio, pensión alimenticia, etc.); neto = percepciones − deducciones.
         <?php if (!empty($noAplicados)) { ?><b><?php echo (int) $noAplicados; ?> pago(s) todavía no están aplicados.</b><?php } ?></div>
+<?php } ?>
+<?php
+/* =================== DETERMINACIÓN DEL REPARTO DE UTILIDADES =================== */ if ($reporte === 'ptudet') {
+    $R = $reparto; $T = $totales;
+    $d4 = function ($v) { return rtrim(rtrim(number_format((float) $v, 2), '0'), '.') ?: '0'; };
+    $cabD = '<thead><tr><th style="width:55px">Número</th><th>Nombre</th><th>Ingreso</th><th class="n">Días trab.</th><th class="n">Vacaciones</th>'
+        . '<th class="n">Incap. M/RT</th><th class="n">Días</th><th class="n">Ingresos</th><th class="n">PTU por días</th><th class="n">PTU por ingresos</th>'
+        . '<th class="n">PTU</th><th class="n">Pagado</th><th class="n">Diferencia</th></tr></thead>';
+    $filaD = function ($e) use ($h, $m, $fe, $d4) {
+        $dif = $e['diferencia'] === null ? ($e['ptu'] > 0 ? '<span style="color:#a00">sin pago</span>' : '') : (abs($e['diferencia']) >= 0.005 ? '<b style="color:#a00">' . $m($e['diferencia']) . '</b>' : '');
+        return '<tr><td>' . $h($e['numero']) . '</td><td>' . $h($e['nombre']) . ($e['estatus'] === 'B' ? ' <i>(baja)</i>' : '') . ($e['contrato'] === 'E' ? ' <i>(eventual)</i>' : '')
+            . ($e['motivo'] ? '<br><span style="color:#a00">No participa: ' . $h($e['motivo']) . '</span>' : '') . '</td><td>' . $fe($e['ingreso']) . '</td>'
+            . '<td class="n">' . $d4($e['diasTrab']) . '</td><td class="n">' . $d4($e['diasVac']) . '</td><td class="n">' . ($e['diasIncap'] ? (int) $e['diasIncap'] : '') . '</td>'
+            . '<td class="n">' . $d4($e['dias']) . '</td><td class="n">' . $m($e['ingresos']) . '</td><td class="n">' . $m($e['ptuDias']) . '</td><td class="n">' . $m($e['ptuIngresos']) . '</td>'
+            . '<td class="n"><b>' . $m($e['ptu']) . '</b></td><td class="n">' . ($e['pagado'] === null ? '' : $m($e['pagado'])) . '</td><td class="n">' . $dif . '</td></tr>';
+    };
+    $sumD = function ($lista) { $t = array('n' => 0, 'dias' => 0, 'ingresos' => 0, 'ptuDias' => 0, 'ptuIngresos' => 0, 'ptu' => 0, 'pagado' => 0);
+        foreach ($lista as $e) { $t['n']++; if ($e['motivo'] === '') { $t['dias'] += $e['dias']; $t['ingresos'] += $e['ingresos']; }
+            $t['ptuDias'] += $e['ptuDias']; $t['ptuIngresos'] += $e['ptuIngresos']; $t['ptu'] += $e['ptu']; $t['pagado'] += (float) $e['pagado']; } return $t; };
+    $filaTD = function ($txt, $t) use ($m, $d4) {
+        return '<tr class="tot"><td colspan="6">' . $txt . ' (' . $t['n'] . ' empleados)</td><td class="n">' . $d4($t['dias']) . '</td><td class="n">' . $m($t['ingresos']) . '</td>'
+            . '<td class="n">' . $m($t['ptuDias']) . '</td><td class="n">' . $m($t['ptuIngresos']) . '</td><td class="n">' . $m($t['ptu']) . '</td><td class="n">' . $m($t['pagado']) . '</td><td></td></tr>';
+    }; ?>
+    <table class="chica" style="width:auto; margin-bottom:8px">
+        <tr><td>Ejercicio</td><td class="n"><b><?php echo (int) $R['ejercicio']; ?></b></td><td style="width:30px"></td><td>Importe a repartir</td><td class="n"><b><?php echo $m($R['importe']); ?></b></td></tr>
+        <tr><td>% por días trabajados</td><td class="n"><?php echo $u($R['pctDias']); ?>%</td><td></td><td>% por ingresos</td><td class="n"><?php echo $u($R['pctIngresos']); ?>%</td></tr>
+        <tr><td>Total de días</td><td class="n"><?php echo $d4($R['sumaDias']); ?></td><td></td><td>Total de ingresos</td><td class="n"><?php echo $m($R['sumaIngresos']); ?></td></tr>
+        <tr><td>Factor por día</td><td class="n"><?php echo number_format($R['factorDias'], 8); ?></td><td></td><td>Factor por peso de ingreso</td><td class="n"><?php echo number_format($R['factorIngresos'], 8); ?></td></tr>
+        <tr><td>Días mínimos (eventuales)</td><td class="n"><?php echo (int) $R['diasMinimos']; ?></td><td></td><td>Ingreso máximo</td><td class="n"><?php echo $R['ingresoMaximo'] > 0 ? $m($R['ingresoMaximo']) : 'Sin tope'; ?></td></tr>
+    </table>
+    <?php if (!$empleados) { ?><div class="nota" style="color:#a00">No hay empleados con pagos en el ejercicio <?php echo (int) $R['ejercicio']; ?><?php echo $grupoTexto ? ' para ' . $h($grupoTexto) : ''; ?>.</div><?php }
+    elseif (!$o['soloTotales']) { $primero = true;
+        foreach ($grupos as $g => $lista) { ?>
+    <?php if ($clave) { ?><div class="grupo<?php echo !$primero && $o['paginaNueva'] ? ' salto' : ''; ?>"><?php echo $etiqCorte . ': ' . $h($g ?: 'Sin ' . strtolower($etiqCorte)); ?></div><?php } ?>
+    <table class="chica"><?php echo $cabD; ?>
+        <?php foreach ($lista as $e) echo $filaD($e); ?>
+        <?php echo $filaTD($clave ? 'Total ' . $h($g ?: 'sin ' . strtolower($etiqCorte)) : 'Total', $sumD($lista)); ?>
+    </table>
+    <?php $primero = false; } }
+    if ($empleados) { ?>
+    <div class="sec<?php echo !$o['soloTotales'] && $o['paginaNueva'] ? ' salto' : ''; ?>">Totales del reparto<?php echo $R['grupo'] ? ' (del grupo)' : ''; ?></div>
+    <table class="chica" style="width:auto">
+        <thead><tr><th class="n">Empleados</th><th class="n">Participan</th><th class="n">PTU por días</th><th class="n">PTU por ingresos</th><th class="n">PTU calculada</th><th class="n">Pagado en la nómina</th><th class="n">Con diferencia</th></tr></thead>
+        <tr class="tot"><td class="n"><?php echo (int) $T['empleados']; ?></td><td class="n"><?php echo (int) $T['participan']; ?></td><td class="n"><?php echo $m($T['ptuDias']); ?></td>
+            <td class="n"><?php echo $m($T['ptuIngresos']); ?></td><td class="n"><?php echo $m($T['ptu']); ?></td><td class="n"><?php echo $m($T['pagado']); ?></td><td class="n"><?php echo (int) $T['diferencias']; ?></td></tr>
+    </table>
+    <?php } ?>
+    <div class="nota">Reparto de la nómina de PTU con sus parámetros de Microsip entre los empleados con pagos en el ejercicio.
+        Días = días trabajados + vacaciones + incapacidades por maternidad o riesgo de trabajo (la enfermedad general no cuenta); ingresos = base de PTU acumulada.
+        No participan los eventuales con menos de los días mínimos, ni los marcados sin PTU o como director, administrador o gerente general.
+        "Sin pago" = le corresponde PTU pero no tiene pago en la nómina. Los filtros de grupo solo limitan la lista: el reparto es entre todos.</div>
 <?php } ?>
 <?php
 /* =================== CFDI CANCELADOS DE PAGOS DE NÓMINA =================== */ if ($reporte === 'cfdicancel') {

@@ -163,13 +163,13 @@ $(function () {
     /* ---------- reportes (Datos para la impresión) ---------- */
     var repOpc = {}, REPORTES = { listado: 'Listado de la nómina', tabular: 'Listado de la nómina tabular', moneda: 'Desglose de moneda',
         pagos: 'Relación de pagos de nómina', relaciones: 'Relaciones de la nómina', aguinaldo: 'Determinación de los días de aguinaldo',
-        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados', incidencias: 'Incidencias', ptu: 'PTU del ejercicio', empleados: 'Empleados', cfdicancel: 'CFDI cancelados de pagos de nómina' };
+        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados', incidencias: 'Incidencias', ptu: 'PTU del ejercicio', empleados: 'Empleados', cfdicancel: 'CFDI cancelados de pagos de nómina', ptudet: 'Determinación del reparto de utilidades' };
     var POR_EJERCICIO = { ptu: 'R' };   // por año de pago de las nóminas de ese tipo (como Microsip)
     var POR_PERIODO = { impuestos: 1, subsidio: 1, auxiliares: 1, ahorro: 1, incidencias: 1, cfdicancel: 1 };   // por rango de fechas (de pago o de la incidencia), no por una nómina
     var CUALQUIER_ANIO = { incidencias: 1, cfdicancel: 1 };   // período que puede abarcar varios años
     var SIN_NOMINA = { empleados: 1 };   // del catálogo de empleados, no de una nómina
     var EXCEL = { tabular: 1, empleados: 1 };   // se descargan como Excel
-    var TIPO_REPORTE = { aguinaldo: 'A' };   // reportes que solo aplican a un tipo de nómina (como Microsip)
+    var TIPO_REPORTE = { aguinaldo: 'A', ptudet: 'R' };   // reportes que solo aplican a un tipo de nómina (como Microsip)
     var TIPO_NOM = ETIQ.tiponom;
     function llenarValor() {
         var g = $('input[name="grupo"]:checked').val(), o = repOpc[$('#msEmpresa').val()], lista = null;

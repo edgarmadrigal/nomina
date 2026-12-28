@@ -376,6 +376,106 @@ class NominaReportesModel extends CI_Model {
             'ejercicio' => $anio, 'empleados' => $emps, 'totales' => $tot, 'nominasPtu' => array_values($nominas), 'noAplicados' => $noAplicados);
     }
 
+    /**
+     * Determinación del reparto de utilidades (como Microsip) de una nómina de PTU (tipo R): con los parámetros de la nómina
+     * (importe a repartir, % por ingresos, días mínimos, ingreso máximo) reparte entre los empleados con pagos en el ejercicio
+     * (el año anterior al pago). Así lo calcula Microsip (verificado al centavo con 1,361 pagos de PROCESOS_SECOS 2019):
+     *   días = días trabajados + días de vacaciones de los pagos del ejercicio + días de incapacidad por maternidad (RAMO M)
+     *          o riesgo de trabajo (R) dentro del ejercicio (la enfermedad general no cuenta, LFT art. 127-IV);
+     *   ingresos = BASE_PTU acumulada (tope: el ingreso máximo, si lo hay);
+     *   no participan los eventuales (contrato E) con menos de los días mínimos (LFT art. 127-VII), ni los marcados sin PTU
+     *   o como director/administrador/gerente general (LFT art. 127-I);
+     *   PTU = importe × %días × días / Σdías + importe × %ingresos × ingresos / Σingresos, redondeada a centavos.
+     * Compara con lo pagado en la nómina (concepto de PTU de la nómina). Los filtros de grupo solo limitan la lista, no el reparto.
+     */
+    public function determinacionPtu($empresa, $nominaId, array $o)
+    {
+        $nom = $this->oq($empresa, "SELECT n.NOMINA_ID AS ID, n.FECHA_PAGO AS FP, n.TIPO_NOM AS TN, n.IMPORTE_REPARTO_PTU AS IMP, n.PCTJE_INGRESOS_PTU AS PCT, " .
+            "n.DIAS_TRAB_MIN_PTU AS DMIN, n.INGRESO_MAX_PTU AS IMAX, n.CONCEPTO_PTU_ID AS CPTU, f.NOMBRE AS FREC " .
+            "FROM NOMINAS n LEFT JOIN FRECUENCIAS_PAGO f ON f.FREPAG_ID = n.FREPAG_ID WHERE n.NOMINA_ID = " . (int) $nominaId);
+        if (!$nom) throw new Exception('No se encontró la nómina.');
+        $n = $nom[0];
+        if (self::t($n['TN']) !== 'R') throw new Exception('La nómina no es de reparto de utilidades.');
+        $pago = self::f($n['FP']); $anio = (int) substr($pago, 0, 4) - 1;
+        $imp = (float) $n['IMP']; $pctIng = (float) $n['PCT']; $dmin = (int) $n['DMIN']; $imax = (float) $n['IMAX']; $cptu = (int) $n['CPTU'];
+        $acu = $this->oq($empresa,
+            "SELECT p.EMPLEADO_ID AS EID, SUM(p.DIAS_TRAB) AS DT, SUM(p.DIAS_VAC) AS DV, SUM(p.BASE_PTU) AS B, COUNT(*) AS NP, " .
+            "MIN(p.FECHA) AS F1, MAX(p.FECHA) AS F2 FROM PAGOS_NOMINA p " .
+            "WHERE p.FECHA BETWEEN '$anio-01-01' AND '$anio-12-31' AND p.TIPO_NOM <> 'R' GROUP BY p.EMPLEADO_ID");
+        $ids = array(); foreach ($acu as $r) $ids[] = (int) $r['EID'];
+        // Datos del empleado (en bloques: la lista IN de Firebird admite 1,500 elementos)
+        $emp = array();
+        foreach (array_chunk($ids, 1000) as $bloque)
+            foreach ($this->oq($empresa, "SELECT e.EMPLEADO_ID AS EID, TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.ESTATUS AS EST, " .
+                         "e.CONTRATO AS CONTRATO, e.PTU AS PTU, e.ES_DIR_ADMR_GTE_GRAL AS DIR, e.FECHA_INGRESO AS FING, dp.NOMBRE AS DEPTO " .
+                         "FROM EMPLEADOS e LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID WHERE e.EMPLEADO_ID IN (" . implode(',', $bloque) . ")") as $r)
+                $emp[(int) $r['EID']] = $r;
+        // Incapacidades por maternidad y riesgo de trabajo dentro del ejercicio
+        $inc = array(); $y1 = strtotime("$anio-01-01"); $y2 = strtotime("$anio-12-31");
+        foreach ($this->oq($empresa, "SELECT i.EMPLEADO_ID AS EID, i.FECHA AS F, i.DIAS AS D FROM INCAPACIDADES i WHERE i.RAMO IN ('M', 'R') " .
+                     "AND i.FECHA BETWEEN '" . ($anio - 1) . "-01-01' AND '$anio-12-31'") as $r) {
+            $a = strtotime(self::f($r['F'])); $b = $a + ((int) $r['D'] - 1) * 86400;
+            $d = (int) round((min($b, $y2) - max($a, $y1)) / 86400) + 1;
+            if ($d > 0) $inc[(int) $r['EID']] = (isset($inc[(int) $r['EID']]) ? $inc[(int) $r['EID']] : 0) + $d;
+        }
+        // Lo pagado en la nómina de PTU
+        $pagado = array(); $conPago = array();
+        foreach ($this->oq($empresa, "SELECT p.EMPLEADO_ID AS EID, (SELECT COALESCE(SUM(d.IMPORTE), 0) FROM PAGOS_NOMINA_DET d WHERE d.PAGO_NOMINA_ID = p.PAGO_NOMINA_ID " .
+                     "AND d.CONCEPTO_NO_ID = $cptu) AS PTU FROM PAGOS_NOMINA p WHERE p.NOMINA_ID = " . (int) $nominaId) as $r) {
+            $pagado[(int) $r['EID']] = (isset($pagado[(int) $r['EID']]) ? $pagado[(int) $r['EID']] : 0) + (float) $r['PTU'];
+            $conPago[(int) $r['EID']] = true;
+        }
+        // Filtro del grupo (solo para la lista)
+        $w = str_replace('p.', 'e.', self::filtroGrupo($o)); $enGrupo = null;
+        if ($w !== '') { $enGrupo = array(); foreach ($this->oq($empresa, "SELECT e.EMPLEADO_ID AS EID FROM EMPLEADOS e WHERE 1 = 1$w") as $r) $enGrupo[(int) $r['EID']] = true; }
+
+        $lista = array(); $sumD = 0; $sumI = 0;
+        foreach ($acu as $r) {
+            $id = (int) $r['EID']; $e = isset($emp[$id]) ? $emp[$id] : array();
+            $dias = round((float) $r['DT'] + (float) $r['DV'] + (isset($inc[$id]) ? $inc[$id] : 0), 4);
+            $ing = (float) $r['B']; if ($imax > 0 && $ing > $imax) $ing = $imax;
+            $contrato = isset($e['CONTRATO']) ? self::t($e['CONTRATO']) : '';
+            $motivo = '';
+            if ($dias <= 0 && $ing <= 0) $motivo = 'Sin días ni ingresos';
+            elseif (isset($e['PTU']) && self::t($e['PTU']) === 'N') $motivo = 'No participa en la PTU';
+            elseif (!empty($e['DIR']) && (int) $e['DIR'] === 1) $motivo = 'Director, administrador o gerente general';
+            elseif ($contrato === 'E' && $dias < $dmin) $motivo = 'Eventual con menos de ' . $dmin . ' días';
+            if ($motivo === '') { $sumD += $dias; $sumI += $ing; }
+            if ($enGrupo !== null && !isset($enGrupo[$id])) continue;
+            if ($motivo === 'Sin días ni ingresos' && !isset($conPago[$id])) continue;
+            $lista[$id] = array('id' => $id, 'numero' => isset($e['NUMERO']) ? $e['NUMERO'] : (string) $id, 'nombre' => isset($e['NOMBRE']) ? self::t($e['NOMBRE']) : '',
+                'estatus' => isset($e['EST']) ? self::t($e['EST']) : '', 'departamento' => isset($e['DEPTO']) ? self::t($e['DEPTO']) : '',
+                'contrato' => $contrato, 'ingreso' => isset($e['FING']) ? self::f($e['FING']) : null, 'pagos' => (int) $r['NP'],
+                'diasTrab' => (float) $r['DT'], 'diasVac' => (float) $r['DV'], 'diasIncap' => isset($inc[$id]) ? $inc[$id] : 0, 'dias' => $dias,
+                'ingresos' => $ing, 'motivo' => $motivo, 'pagado' => isset($pagado[$id]) ? round($pagado[$id], 2) : null);
+        }
+        $fD = $sumD > 0 ? $imp * (100 - $pctIng) / 100 / $sumD : 0; $fI = $sumI > 0 ? $imp * $pctIng / 100 / $sumI : 0;
+        $tot = array('empleados' => 0, 'participan' => 0, 'dias' => 0, 'ingresos' => 0, 'ptuDias' => 0, 'ptuIngresos' => 0, 'ptu' => 0, 'pagado' => 0, 'diferencias' => 0);
+        foreach ($lista as &$x) {
+            $x['ptuDias'] = $x['motivo'] === '' ? $fD * $x['dias'] : 0; $x['ptuIngresos'] = $x['motivo'] === '' ? $fI * $x['ingresos'] : 0;
+            $x['ptu'] = round($x['ptuDias'] + $x['ptuIngresos'], 2);
+            $x['diferencia'] = $x['pagado'] === null ? null : round($x['pagado'] - $x['ptu'], 2);
+            $tot['empleados']++; if ($x['motivo'] === '') $tot['participan']++;
+            $tot['dias'] += $x['motivo'] === '' ? $x['dias'] : 0; $tot['ingresos'] += $x['motivo'] === '' ? $x['ingresos'] : 0;
+            $tot['ptuDias'] += $x['ptuDias']; $tot['ptuIngresos'] += $x['ptuIngresos']; $tot['ptu'] += $x['ptu']; $tot['pagado'] += (float) $x['pagado'];
+            if ($x['diferencia'] !== null ? abs($x['diferencia']) >= 0.005 : $x['ptu'] > 0) $tot['diferencias']++;
+        }
+        unset($x);
+        foreach (array('ptuDias', 'ptuIngresos', 'ptu', 'pagado') as $k) $tot[$k] = round($tot[$k], 2);
+        $lista = array_values($lista);
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($lista, function ($a, $b) use ($ord) {
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            return $ord === 'nombre' ? strcmp($a['nombre'], $b['nombre']) : strnatcmp($a['numero'], $b['numero']);
+        });
+        return array('nomina' => array('id' => (int) $nominaId, 'pago' => $pago, 'del' => "$anio-01-01", 'al' => "$anio-12-31", 'tipo' => 'R', 'dias' => 0,
+                'frecuencia' => self::t($n['FREC'])),
+            'empleados' => $lista, 'totales' => $tot,
+            'reparto' => array('ejercicio' => $anio, 'importe' => $imp, 'pctIngresos' => $pctIng, 'pctDias' => 100 - $pctIng, 'diasMinimos' => $dmin,
+                'ingresoMaximo' => $imax, 'sumaDias' => round($sumD, 4), 'sumaIngresos' => round($sumI, 2), 'factorDias' => $fD, 'factorIngresos' => $fI,
+                'grupo' => $enGrupo !== null));
+    }
+
     /** Tipos de incidencia de Microsip (INCIDENCIAS.TIPO); 'P' = cambio de registro patronal (NUEVO_REG_PATRONAL_ID). */
     public static $tiposIncidencia = array('I' => 'Ingreso', 'R' => 'Reingreso', 'B' => 'Baja', 'S' => 'Cambio de salario', 'P' => 'Cambio de registro patronal');
     /** Causas de baja (catálogo del IMSS, el que usa Microsip para los avisos afiliatorios). */
