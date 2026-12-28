@@ -434,6 +434,73 @@ class NominaReportesModel extends CI_Model {
             'periodo' => array('del' => $del, 'al' => $al), 'empleados' => $lista, 'porTipo' => $porTipo, 'varios' => count($regs) > 1);
     }
 
+    /** c_MotivoCancelacion del SAT (desde 2022; las cancelaciones anteriores no tienen motivo). */
+    public static $motivosCancelacion = array('01' => 'Comprobante emitido con errores con relación', '02' => 'Comprobante emitido con errores sin relación',
+        '03' => 'No se llevó a cabo la operación', '04' => 'Operación nominativa relacionada en una factura global');
+
+    /**
+     * CFDI cancelados de pagos de nómina (como Microsip): los timbres de nómina cancelados con fecha de cancelación dentro del período.
+     * Microsip borra el pago y deja su id en PAGOS_NOMINA_CANCELADOS; el timbre está en USOS_FOLIOS_FISCALES (DOCTO_ID = id del pago, o
+     * DOCTO_INDEM_ID para el CFDI de indemnización), la cancelación en USOS_FOLIOS_FISCALES_CANCELADOS, los importes en REPOSITORIO_CFDI
+     * y el motivo en MOTIVOS_CANCELACION.
+     * @param array $o grupo/valor (departamento, puesto, registro y forma de pago actuales del empleado), orden (numero|nombre|departamento)
+     */
+    public function cfdiCancelados($empresa, $del, $al, array $o)
+    {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $del) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $al)) throw new Exception('Indica el período (fechas).');
+        if ($del > $al) list($del, $al) = array($al, $del);
+        $sig = date('Y-m-d', strtotime($al . ' +1 day'));
+        $w = str_replace('p.', 'e.', self::filtroGrupo($o));
+        $rows = $this->oq($empresa,
+            "SELECT c.PAGO_NOMINA_CANCELADO_ID AS ID, c.FECHA AS FPAGO, c.TIPO_NOM AS TN, fr.NOMBRE AS FREC, " .
+            "CASE WHEN u.DOCTO_ID = c.DOCTO_INDEM_ID THEN 1 ELSE 0 END AS INDEM, " .
+            "TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.ESTATUS AS EST, e.RFC AS RFC, dp.NOMBRE AS DEPTO, " .
+            "u.UUID AS UUID, u.FECHA_HORA_TIMBRADO AS FTIMB, x.FECHA_CANCELACION AS FCANC, x.FECHA_HORA_CANCELACION_CFDI AS FHCANC, " .
+            "x.PROV_CANCELACION AS PAC, r.SUBTOTAL AS SUBT, r.DESCUENTO AS DESC_, r.IMPORTE AS IMP, " .
+            // CFDI 3.2: el repositorio no trae subtotal ni descuento; se leen del XML del timbre
+            "CASE WHEN COALESCE(r.SUBTOTAL, 0) = 0 THEN SUBSTRING(u.XML FROM POSITION('subTotal=' IN u.XML) FOR 70) END AS XSUB, " .
+            "m.CLAVE_FISCAL_MOTIVO AS MOT, m.UUID_SUSTITUTO AS USUST, s.UUID AS USUST2 " .
+            "FROM USOS_FOLIOS_FISCALES_CANCELADOS x JOIN USOS_FOLIOS_FISCALES u ON u.USO_FOLIO_ID = x.USO_FOLIO_ID " .
+            "JOIN PAGOS_NOMINA_CANCELADOS c ON c.PAGO_NOMINA_CANCELADO_ID = u.DOCTO_ID OR c.DOCTO_INDEM_ID = u.DOCTO_ID " .
+            "JOIN EMPLEADOS e ON e.EMPLEADO_ID = c.EMPLEADO_ID LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID " .
+            "LEFT JOIN FRECUENCIAS_PAGO fr ON fr.FREPAG_ID = c.FREPAG_ID LEFT JOIN REPOSITORIO_CFDI r ON r.CFDI_ID = u.CFDI_ID " .
+            "LEFT JOIN REPOSITORIO_CFDI s ON s.CFDI_ID = r.CFDI_SUSTITUTO_ID " .
+            "LEFT JOIN MOTIVOS_CANCELACION m ON m.NOM_TABLA = 'PAGOS_NOMINA' AND m.DOCTO_ID = c.PAGO_NOMINA_CANCELADO_ID " .
+            "WHERE u.SISTEMA = 'NO' AND x.FECHA_CANCELACION >= '$del' AND x.FECHA_CANCELACION < '$sig'$w");
+        $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
+        $lista = array(); $tot = array('n' => 0, 'percepciones' => 0, 'deducciones' => 0, 'neto' => 0); $porMotivo = array();
+        foreach ($rows as $r) {
+            if ((float) $r['SUBT'] == 0 && preg_match('/subTotal="([\d.]+)"/', (string) $r['XSUB'], $x)) {
+                $r['SUBT'] = $x[1];
+                $r['DESC_'] = preg_match('/descuento="([\d.]+)"/', $r['XSUB'], $x) ? $x[1] : 0;
+            }
+            $mot = trim((string) $r['MOT']);
+            $hc = $r['FHCANC'] instanceof DateTime ? $r['FHCANC']->format('H:i') : (strlen((string) $r['FHCANC']) >= 16 ? substr((string) $r['FHCANC'], 11, 5) : '');
+            $tn = self::t($r['TN']);
+            $e = array('id' => (int) $r['ID'], 'fecha' => self::f($r['FCANC']), 'hora' => $hc, 'numero' => $r['NUMERO'], 'nombre' => self::t($r['NOMBRE']),
+                'estatus' => self::t($r['EST']), 'rfc' => self::t($r['RFC']), 'departamento' => self::t($r['DEPTO']),
+                'pago' => self::f($r['FPAGO']), 'tipoNom' => (isset($tipos[$tn]) ? $tipos[$tn] : $tn) . ((int) $r['INDEM'] ? ' (indemnización)' : ''),
+                'frecuencia' => self::t($r['FREC']), 'uuid' => self::t($r['UUID']), 'timbrado' => self::f(str_replace('T', ' ', (string) $r['FTIMB'])),
+                'pac' => self::t($r['PAC']), 'percepciones' => (float) $r['SUBT'], 'deducciones' => (float) $r['DESC_'], 'neto' => (float) $r['IMP'],
+                'motivo' => $mot, 'motivoNombre' => $mot !== '' ? (isset(self::$motivosCancelacion[$mot]) ? $mot . ' ' . self::$motivosCancelacion[$mot] : $mot) : '',
+                'sustituto' => self::t($r['USUST']) ?: self::t($r['USUST2']));
+            $lista[] = $e;
+            $tot['n']++; $tot['percepciones'] += $e['percepciones']; $tot['deducciones'] += $e['deducciones']; $tot['neto'] += $e['neto'];
+            $k = $e['motivoNombre'] !== '' ? $e['motivoNombre'] : 'Sin motivo registrado';
+            $porMotivo[$k] = (isset($porMotivo[$k]) ? $porMotivo[$k] : 0) + 1;
+        }
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($lista, function ($a, $b) use ($ord) {   // por fecha de cancelación (dentro de cada departamento si se ordena por departamento)
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            $c = strcmp($a['fecha'] . $a['hora'], $b['fecha'] . $b['hora']); if ($c) return $c;
+            $c = $ord === 'nombre' ? strcmp($a['nombre'], $b['nombre']) : strnatcmp($a['numero'], $b['numero']);
+            return $c ?: $a['id'] - $b['id'];
+        });
+        ksort($porMotivo);
+        return array('nomina' => array('id' => 0, 'pago' => $al, 'del' => $del, 'al' => $al, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'periodo' => array('del' => $del, 'al' => $al), 'empleados' => $lista, 'totales' => $tot, 'porMotivo' => $porMotivo);
+    }
+
     public static $estatusEmpleado = array('A' => 'Activo', 'I' => 'Inactivo', 'B' => 'Baja');
     public static $estadosCiviles = array('S' => 'Soltero(a)', 'C' => 'Casado(a)', 'D' => 'Divorciado(a)', 'V' => 'Viudo(a)', 'U' => 'Unión libre');
     public static $formasPago = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');

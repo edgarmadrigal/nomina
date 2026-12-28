@@ -11,6 +11,7 @@
  *   ahorro     = Ahorro de los empleados: estado de cuenta por concepto de ahorro en el período (NominaReportesModel::ahorro)
  *   incidencias = Incidencias: ingresos, reingresos, bajas, cambios de salario y de registro patronal (NominaReportesModel::incidencias)
  *   ptu        = PTU del ejercicio: pagos de las nóminas de reparto de utilidades del año (NominaReportesModel::ptu)
+ *   cfdicancel = CFDI cancelados de pagos de nómina, por fecha de cancelación (NominaReportesModel::cfdiCancelados)
  */
 $m = function ($v) { return $v === null || $v === '' ? '' : number_format((float) $v, 2); };
 $u = function ($v) { return (float) $v == 0 ? '' : rtrim(rtrim(number_format((float) $v, 2), '0'), '.'); };
@@ -19,7 +20,7 @@ $h = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); 
 $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
 $formas = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
 $titulos = array('moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
-    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio');
+    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina');
 $porPeriodo = isset($periodo);
 $o = $opciones; $n = $nomina; $titulo = $titulos[$reporte];
 $porDepto = $o['orden'] === 'departamento';
@@ -68,7 +69,7 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     <div class="enc">
         <div><div class="emp"><?php echo $h($empresa); ?></div>
             <div class="tit"><?php echo $h($titulo); ?></div>
-            <?php if ($porPeriodo) { ?><div>Período del <?php echo $fe($periodo['del']); ?> al <?php echo $fe($periodo['al']); ?> (<?php echo $reporte === 'incidencias' ? 'fecha de la incidencia' : 'fecha de pago'; ?>)</div>
+            <?php if ($porPeriodo) { ?><div>Período del <?php echo $fe($periodo['del']); ?> al <?php echo $fe($periodo['al']); ?> (<?php echo $reporte === 'incidencias' ? 'fecha de la incidencia' : ($reporte === 'cfdicancel' ? 'fecha de cancelación' : 'fecha de pago'); ?>)</div>
             <?php if ($reporte === 'incidencias' && $o['tipoInc'] !== '' && isset(NominaReportesModel::$tiposIncidencia[$o['tipoInc']])) { ?><div>Tipo de incidencia: <?php echo $h(NominaReportesModel::$tiposIncidencia[$o['tipoInc']]); ?></div><?php } ?>
             <?php } elseif ($reporte === 'ptu') { ?><div>Ejercicio de pago <?php echo (int) $ejercicio; ?> (nóminas de reparto de utilidades)</div>
             <?php } else { ?><div>Nómina <?php echo $h(isset($tipos[$n['tipo']]) ? $tipos[$n['tipo']] : $n['tipo']); ?> <?php echo $h($n['frecuencia']); ?>
@@ -482,6 +483,48 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     <div class="nota">Pagos de las nóminas de reparto de utilidades (tipo R) de Microsip con fecha de pago en el ejercicio. PTU = percepciones de tipo SAT 003;
         otras percepciones y otras deducciones = el resto del pago (subsidio, pensión alimenticia, etc.); neto = percepciones − deducciones.
         <?php if (!empty($noAplicados)) { ?><b><?php echo (int) $noAplicados; ?> pago(s) todavía no están aplicados.</b><?php } ?></div>
+<?php } ?>
+<?php
+/* =================== CFDI CANCELADOS DE PAGOS DE NÓMINA =================== */ if ($reporte === 'cfdicancel') {
+    $cabC = '<thead><tr><th style="width:62px">Cancelado</th><th style="width:55px">Número</th><th>Nombre / RFC</th><th>Pago</th><th>Nómina</th>'
+        . '<th>UUID / timbrado</th><th>Motivo / UUID sustituto</th><th class="n">Percepciones</th><th class="n">Deducciones</th><th class="n">Neto</th></tr></thead>';
+    $filaC = function ($e) use ($h, $m, $fe) {
+        return '<tr class="fila"><td>' . $fe($e['fecha']) . ($e['hora'] ? '<br>' . $h($e['hora']) : '') . '</td><td>' . $h($e['numero']) . '</td>'
+            . '<td>' . $h($e['nombre']) . ($e['estatus'] === 'B' ? ' <i>(baja)</i>' : '') . '<br>' . $h($e['rfc']) . '</td>'
+            . '<td>' . $fe($e['pago']) . '</td><td>' . $h($e['tipoNom']) . '<br>' . $h($e['frecuencia']) . '</td>'
+            . '<td>' . $h($e['uuid']) . '<br>' . $fe($e['timbrado']) . ($e['pac'] ? ' · ' . $h($e['pac']) : '') . '</td>'
+            . '<td style="white-space:normal; max-width:230px">' . $h($e['motivoNombre'] ?: '—') . ($e['sustituto'] ? '<br>' . $h($e['sustituto']) : '') . '</td>'
+            . '<td class="n">' . $m($e['percepciones']) . '</td><td class="n">' . $m($e['deducciones']) . '</td><td class="n">' . $m($e['neto']) . '</td></tr>';
+    };
+    $sumC = function ($lista) { $t = array('n' => 0, 'percepciones' => 0, 'deducciones' => 0, 'neto' => 0);
+        foreach ($lista as $e) { $t['n']++; $t['percepciones'] += $e['percepciones']; $t['deducciones'] += $e['deducciones']; $t['neto'] += $e['neto']; } return $t; };
+    $filaTC = function ($txt, $t) use ($m) {
+        return '<tr class="tot"><td colspan="7">' . $txt . ' (' . $t['n'] . ' CFDI)</td><td class="n">' . $m($t['percepciones']) . '</td><td class="n">'
+            . $m($t['deducciones']) . '</td><td class="n">' . $m($t['neto']) . '</td></tr>';
+    };
+    if (!$empleados) { ?><div class="nota" style="color:#a00">No hay CFDI de nómina cancelados en el período<?php echo $grupoTexto ? ' para ' . $h($grupoTexto) : ''; ?>.</div><?php }
+    elseif (!$o['soloTotales']) { $primero = true;
+        foreach ($grupos as $g => $lista) { ?>
+    <?php if ($clave) { ?><div class="grupo<?php echo !$primero && $o['paginaNueva'] ? ' salto' : ''; ?>"><?php echo $etiqCorte . ': ' . $h($g ?: 'Sin ' . strtolower($etiqCorte)); ?></div><?php } ?>
+    <table class="chica"><?php echo $cabC; ?>
+        <?php foreach ($lista as $e) echo $filaC($e); ?>
+        <?php echo $filaTC($clave ? 'Total ' . $h($g ?: 'sin ' . strtolower($etiqCorte)) : 'Total', $sumC($lista)); ?>
+    </table>
+    <?php $primero = false; } }
+    if ($empleados) { $T = $totales; ?>
+    <div class="sec<?php echo !$o['soloTotales'] && $o['paginaNueva'] ? ' salto' : ''; ?>">Totales del período</div>
+    <table class="chica" style="width:auto">
+        <thead><tr><th>Motivo de cancelación</th><th class="n">CFDI</th></tr></thead>
+        <?php foreach ($porMotivo as $k => $cn) { ?><tr><td><?php echo $h($k); ?></td><td class="n"><?php echo (int) $cn; ?></td></tr><?php } ?>
+        <tr class="tot"><td>Total</td><td class="n"><?php echo (int) $T['n']; ?></td></tr>
+    </table>
+    <table class="chica" style="width:auto; margin-top:8px">
+        <thead><tr><th class="n">Percepciones</th><th class="n">Deducciones</th><th class="n">Neto</th></tr></thead>
+        <tr class="tot"><td class="n"><?php echo $m($T['percepciones']); ?></td><td class="n"><?php echo $m($T['deducciones']); ?></td><td class="n"><?php echo $m($T['neto']); ?></td></tr>
+    </table>
+    <?php } ?>
+    <div class="nota">Timbres de pagos de nómina cancelados en Microsip con fecha de cancelación dentro del período (el pago ya no está en la nómina).
+        Los importes son los del CFDI cancelado. Departamento y filtros son los datos actuales del empleado. El SAT pide el motivo de cancelación desde 2022; antes no se registraba.</div>
 <?php } ?>
 </div>
 </body></html>
