@@ -163,7 +163,8 @@ $(function () {
     /* ---------- reportes (Datos para la impresión) ---------- */
     var repOpc = {}, REPORTES = { listado: 'Listado de la nómina', tabular: 'Listado de la nómina tabular', moneda: 'Desglose de moneda',
         pagos: 'Relación de pagos de nómina', relaciones: 'Relaciones de la nómina', aguinaldo: 'Determinación de los días de aguinaldo',
-        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados', incidencias: 'Incidencias' };
+        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados', incidencias: 'Incidencias', ptu: 'PTU del ejercicio' };
+    var POR_EJERCICIO = { ptu: 'R' };   // por año de pago de las nóminas de ese tipo (como Microsip)
     var POR_PERIODO = { impuestos: 1, subsidio: 1, auxiliares: 1, ahorro: 1, incidencias: 1 };   // por rango de fechas (de pago o de la incidencia), no por una nómina
     var CUALQUIER_ANIO = { incidencias: 1 };   // período que puede abarcar varios años
     var TIPO_REPORTE = { aguinaldo: 'A' };   // reportes que solo aplican a un tipo de nómina (como Microsip)
@@ -180,6 +181,14 @@ $(function () {
         var mostrar = function () {
             var o = repOpc[emp];
             var noms = TIPO_REPORTE[clave] ? o.nominas.filter(function (n) { return n.tipo === TIPO_REPORTE[clave]; }) : o.nominas;
+            var eje = !!POR_EJERCICIO[clave];
+            if (eje) {   // años con nóminas de ese tipo, del más reciente
+                var anios = [];
+                o.nominas.forEach(function (n) { var y = String(n.pago).substr(0, 4); if (n.tipo === POR_EJERCICIO[clave] && anios.indexOf(y) < 0) anios.push(y); });
+                anios.sort().reverse();
+                if (!anios.length) { aviso(REPORTES[clave], 'La empresa no tiene nóminas de ' + (TIPO_NOM[POR_EJERCICIO[clave]] || POR_EJERCICIO[clave]).toLowerCase() + ' calculadas en Microsip.', 'info'); return; }
+                $('#msRepEjercicio').html(anios.map(function (y) { return '<option value="' + y + '">' + y + '</option>'; }).join(''));
+            }
             if (!noms.length) { aviso(REPORTES[clave], TIPO_REPORTE[clave] ? 'La empresa no tiene nóminas de ' + (TIPO_NOM[TIPO_REPORTE[clave]] || TIPO_REPORTE[clave]).toLowerCase() + ' calculadas en Microsip.' : 'La empresa no tiene nóminas calculadas en Microsip.', 'info'); return; }
             $('#msRepTitulo').text(REPORTES[clave] + ' — Datos para la impresión');
             $('#msRepForm [name="empresa"]').val(emp);
@@ -191,7 +200,8 @@ $(function () {
             // Como Microsip: la nómina seleccionada en la carpeta de aperturas
             if (actual === 'aperturas' && sel >= 0 && vista[sel] && $('#msRepNomina option[value="' + vista[sel].ID + '"]').length) $('#msRepNomina').val(vista[sel].ID);
             var tab = clave === 'tabular', per = !!POR_PERIODO[clave];
-            $('#msRepNomFs').toggleClass('ms-oculto', per); $('#msRepNomina').prop('disabled', per);
+            $('#msRepNomFs').toggleClass('ms-oculto', per || eje); $('#msRepNomina').prop('disabled', per || eje);
+            $('#msRepEjeFs').toggleClass('ms-oculto', !eje); $('#msRepEjercicio').prop('disabled', !eje);
             $('#msRepPeriodo').toggleClass('ms-oculto', !per); $('#msRepDel, #msRepAl').prop('disabled', !per);
             $('#msRepPerLeyenda').text(clave === 'incidencias' ? 'Período (fecha de la incidencia)' : 'Período (fecha de pago, del mismo año)');
             if (per && !$('#msRepDel').val()) {   // como Microsip: el mes de la nómina más reciente

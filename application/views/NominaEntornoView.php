@@ -16,7 +16,7 @@ $herramientas = array('Preferencias de la empresa', 'Período de trabajo', '-', 
 // Lo que ya existe en el sistema
 $repHechos = array('Listado de la nómina' => 'listado', 'Listado de la nómina tabular' => 'tabular', 'Desglose de moneda' => 'moneda',
     'Relación de pagos de nómina' => 'pagos', 'Relaciones de la nómina' => 'relaciones',
-    'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro', 'Incidencias' => 'incidencias');
+    'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro', 'Incidencias' => 'incidencias', 'PTU del ejercicio' => 'ptu');
 $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de la empresa' => 'NominaCatalogos');
 ?>
 <style>
@@ -199,6 +199,8 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
             <fieldset class="border p-2 mb-2 ms-oculto" id="msRepPeriodo"><legend class="w-auto px-1 mb-0" style="font-size:12px" id="msRepPerLeyenda">Período (fecha de pago, del mismo año)</legend>
                 <div class="d-flex align-items-center" style="gap:8px"><span>Del</span><input type="date" name="del" id="msRepDel" class="form-control form-control-sm" style="width:auto">
                     <span>al</span><input type="date" name="al" id="msRepAl" class="form-control form-control-sm" style="width:auto"></div></fieldset>
+            <fieldset class="border p-2 mb-2 ms-oculto" id="msRepEjeFs"><legend class="w-auto px-1 mb-0" style="font-size:12px">Ejercicio de pago</legend>
+                <select name="ejercicio" id="msRepEjercicio" class="form-control form-control-sm" style="width:auto"></select></fieldset>
             <fieldset class="border p-2 mb-2"><legend class="w-auto px-1 mb-0" style="font-size:12px">Grupo de empleados</legend>
                 <div><label class="mb-0"><input type="radio" name="grupo" value="todos" checked> Todos los empleados</label></div>
                 <div><label class="mb-0"><input type="radio" name="grupo" value="empleado"> Un empleado</label></div>
@@ -219,10 +221,10 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="conceptos" value="1" checked> Conceptos</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="moneda" value="1"> Desglose de moneda</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="obligaciones" value="1"> Obligaciones patronales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
                 </div>
-                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias"><span class="mr-2">Orden del reporte:</span>
+                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu"><span class="mr-2">Orden del reporte:</span>
                     <select name="orden" id="msRepOrden" class="form-control form-control-sm" style="width:auto">
                         <option value="numero">Por número</option><option value="nombre">Por nombre</option><option value="departamento">Por departamento</option>
                         <option value="cuenta">Por cuenta bancaria (cheques y transferencias)</option></select></div>

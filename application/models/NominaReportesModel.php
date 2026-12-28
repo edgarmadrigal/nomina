@@ -313,6 +313,69 @@ class NominaReportesModel extends CI_Model {
             'periodo' => array('del' => $del, 'al' => $al), 'empleados' => $emps, 'totales' => $tot, 'conceptos' => array_values($porConcepto));
     }
 
+    /**
+     * PTU del ejercicio (como Microsip): los pagos de las nóminas de reparto de utilidades (TIPO_NOM 'R') con fecha de pago
+     * en el ejercicio indicado. Por empleado: PTU (percepciones TIPO_SAT 3) con su parte exenta y gravable, otras percepciones,
+     * ISR retenido (ID_INTERNO 8), otras deducciones y neto (total de percepciones − total de deducciones del pago).
+     * @param array $o grupo/valor, orden (numero|nombre|departamento)
+     */
+    public function ptu($empresa, $anio, array $o)
+    {
+        $anio = (int) $anio;
+        if ($anio < 2000 || $anio > 2100) throw new Exception('Indica el ejercicio de pago.');
+        $w = self::filtroGrupo($o);
+        $sub = function ($cond) { return "(SELECT COALESCE(SUM(d.IMPORTE), 0) FROM PAGOS_NOMINA_DET d JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = d.CONCEPTO_NO_ID " .
+            "WHERE d.PAGO_NOMINA_ID = p.PAGO_NOMINA_ID AND $cond)"; };
+        $ptuCond = "c.NATURALEZA = 'P' AND c.TIPO_SAT = 3";
+        $pagos = $this->oq($empresa,
+            "SELECT p.PAGO_NOMINA_ID AS PID, p.NOMINA_ID AS NID, p.FECHA AS FECHA, p.EMPLEADO_ID AS EID, TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, " .
+            "e.RFC AS RFC, e.ESTATUS AS EST, dp.NOMBRE AS DEPTO, p.FORMA_PAGO AS FPAGO, p.APLICADO AS APL, p.TOTAL_PERCEP AS TP, p.TOTAL_RETEN AS TR, " .
+            $sub($ptuCond) . " AS PTU, " .
+            "(SELECT COALESCE(SUM(d.IMPORTE_EXENTO), 0) FROM PAGOS_NOMINA_DET d JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = d.CONCEPTO_NO_ID WHERE d.PAGO_NOMINA_ID = p.PAGO_NOMINA_ID AND $ptuCond) AS EXE, " .
+            "(SELECT COALESCE(SUM(d.IMPORTE_GRAVABLE), 0) FROM PAGOS_NOMINA_DET d JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = d.CONCEPTO_NO_ID WHERE d.PAGO_NOMINA_ID = p.PAGO_NOMINA_ID AND $ptuCond) AS GRAV, " .
+            $sub("c.ID_INTERNO = '8'") . " AS ISR " .
+            "FROM PAGOS_NOMINA p JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID " .
+            "WHERE p.TIPO_NOM = 'R' AND p.FECHA BETWEEN '$anio-01-01' AND '$anio-12-31'$w");
+        $nominas = array();
+        foreach ($this->oq($empresa, "SELECT n.NOMINA_ID AS ID, n.FECHA_PAGO AS FP, n.IMPORTE_REPARTO_PTU AS IMP, n.PCTJE_INGRESOS_PTU AS PCT, " .
+                     "n.DIAS_TRAB_MIN_PTU AS DMIN, n.INGRESO_MAX_PTU AS IMAX FROM NOMINAS n WHERE n.TIPO_NOM = 'R' AND n.FECHA_PAGO BETWEEN '$anio-01-01' AND '" . ($anio + 1) . "-01-31'") as $n)
+            $nominas[(int) $n['ID']] = array('id' => (int) $n['ID'], 'pago' => self::f($n['FP']), 'importe' => (float) $n['IMP'], 'pctIngresos' => (float) $n['PCT'],
+                'diasMinimos' => (int) $n['DMIN'], 'ingresoMaximo' => (float) $n['IMAX'], 'pagos' => 0, 'pagado' => 0);
+        $campos = array('ptu', 'exento', 'gravable', 'otrasPercep', 'isr', 'otrasDeduc', 'neto');
+        $emps = array(); $noAplicados = 0;
+        foreach ($pagos as $p) {
+            $id = (int) $p['EID'];
+            if (!isset($emps[$id])) $emps[$id] = array('numero' => $p['NUMERO'], 'nombre' => self::t($p['NOMBRE']), 'rfc' => self::t($p['RFC']),
+                'estatus' => self::t($p['EST']), 'departamento' => self::t($p['DEPTO']), 'fechas' => array(), 'formaPago' => $p['FPAGO'], 'pagos' => 0) + array_fill_keys($campos, 0);
+            $x = &$emps[$id];
+            $tp = (float) $p['TP']; $tr = (float) $p['TR']; $ptu = (float) $p['PTU']; $isr = (float) $p['ISR'];
+            $x['pagos']++; $x['fechas'][] = self::f($p['FECHA']);
+            $x['ptu'] += $ptu; $x['exento'] += (float) $p['EXE']; $x['gravable'] += (float) $p['GRAV'];
+            $x['otrasPercep'] += $tp - $ptu; $x['isr'] += $isr; $x['otrasDeduc'] += $tr - $isr; $x['neto'] += $tp - $tr;
+            unset($x);
+            if (isset($nominas[(int) $p['NID']])) { $nominas[(int) $p['NID']]['pagos']++; $nominas[(int) $p['NID']]['pagado'] += $ptu; }
+            if ($p['APL'] !== 'S') $noAplicados++;
+        }
+        $tot = array('empleados' => 0, 'pagos' => 0) + array_fill_keys($campos, 0);
+        foreach ($emps as &$x) {
+            foreach ($campos as $k) { $x[$k] = round($x[$k], 2); $tot[$k] += $x[$k]; }
+            $x['fechas'] = array_values(array_unique($x['fechas'])); sort($x['fechas']);
+            $tot['empleados']++; $tot['pagos'] += $x['pagos'];
+        }
+        unset($x);
+        foreach ($campos as $k) $tot[$k] = round($tot[$k], 2);
+        foreach ($nominas as $k => $n) { if (!$n['pagos']) unset($nominas[$k]); else $nominas[$k]['pagado'] = round($n['pagado'], 2); }
+        $emps = array_values($emps);
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($emps, function ($a, $b) use ($ord) {
+            if ($ord === 'nombre') return strcmp($a['nombre'], $b['nombre']);
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            return strnatcmp($a['numero'], $b['numero']);
+        });
+        return array('nomina' => array('id' => 0, 'pago' => "$anio-12-31", 'del' => "$anio-01-01", 'al' => "$anio-12-31", 'tipo' => 'R', 'dias' => 0, 'frecuencia' => ''),
+            'ejercicio' => $anio, 'empleados' => $emps, 'totales' => $tot, 'nominasPtu' => array_values($nominas), 'noAplicados' => $noAplicados);
+    }
+
     /** Tipos de incidencia de Microsip (INCIDENCIAS.TIPO); 'P' = cambio de registro patronal (NUEVO_REG_PATRONAL_ID). */
     public static $tiposIncidencia = array('I' => 'Ingreso', 'R' => 'Reingreso', 'B' => 'Baja', 'S' => 'Cambio de salario', 'P' => 'Cambio de registro patronal');
     /** Causas de baja (catálogo del IMSS, el que usa Microsip para los avisos afiliatorios). */

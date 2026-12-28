@@ -10,6 +10,7 @@
  *   auxiliares = Auxiliares de los empleados: por empleado y concepto, cada pago del período (NominaReportesModel::auxiliares)
  *   ahorro     = Ahorro de los empleados: estado de cuenta por concepto de ahorro en el período (NominaReportesModel::ahorro)
  *   incidencias = Incidencias: ingresos, reingresos, bajas, cambios de salario y de registro patronal (NominaReportesModel::incidencias)
+ *   ptu        = PTU del ejercicio: pagos de las nóminas de reparto de utilidades del año (NominaReportesModel::ptu)
  */
 $m = function ($v) { return $v === null || $v === '' ? '' : number_format((float) $v, 2); };
 $u = function ($v) { return (float) $v == 0 ? '' : rtrim(rtrim(number_format((float) $v, 2), '0'), '.'); };
@@ -18,7 +19,7 @@ $h = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); 
 $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
 $formas = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
 $titulos = array('moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
-    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias');
+    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio');
 $porPeriodo = isset($periodo);
 $o = $opciones; $n = $nomina; $titulo = $titulos[$reporte];
 $porDepto = $o['orden'] === 'departamento';
@@ -69,10 +70,11 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
             <div class="tit"><?php echo $h($titulo); ?></div>
             <?php if ($porPeriodo) { ?><div>Período del <?php echo $fe($periodo['del']); ?> al <?php echo $fe($periodo['al']); ?> (<?php echo $reporte === 'incidencias' ? 'fecha de la incidencia' : 'fecha de pago'; ?>)</div>
             <?php if ($reporte === 'incidencias' && $o['tipoInc'] !== '' && isset(NominaReportesModel::$tiposIncidencia[$o['tipoInc']])) { ?><div>Tipo de incidencia: <?php echo $h(NominaReportesModel::$tiposIncidencia[$o['tipoInc']]); ?></div><?php } ?>
+            <?php } elseif ($reporte === 'ptu') { ?><div>Ejercicio de pago <?php echo (int) $ejercicio; ?> (nóminas de reparto de utilidades)</div>
             <?php } else { ?><div>Nómina <?php echo $h(isset($tipos[$n['tipo']]) ? $tipos[$n['tipo']] : $n['tipo']); ?> <?php echo $h($n['frecuencia']); ?>
                 <?php if ($n['del']) { ?>del <?php echo $fe($n['del']); ?> al <?php echo $fe($n['al']); ?><?php } ?></div><?php } ?>
             <?php if ($grupoTexto) { ?><div><?php echo $h($grupoTexto); ?></div><?php } ?></div>
-        <div style="text-align:right"><?php if (!$porPeriodo) { ?>Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br><?php } ?>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
+        <div style="text-align:right"><?php if (!$porPeriodo && $reporte !== 'ptu') { ?>Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br><?php } ?>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
     </div>
 
 <?php /* =================== DESGLOSE DE MONEDA =================== */ if ($reporte === 'moneda') {
@@ -432,6 +434,54 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     <?php } ?>
     <div class="nota">Incidencias registradas en Microsip con fecha dentro del período, ordenadas por fecha. En las bajas no aplican los salarios;
         la causa es la del catálogo del IMSS. El registro patronal de los filtros es el de la incidencia.</div>
+<?php } ?>
+<?php
+/* =================== PTU DEL EJERCICIO =================== */ if ($reporte === 'ptu') {
+    $T = $totales;
+    $colsP = array('ptu' => 'PTU', 'exento' => 'Exento', 'gravable' => 'Gravable', 'otrasPercep' => 'Otras percep.', 'isr' => 'ISR retenido', 'otrasDeduc' => 'Otras deduc.', 'neto' => 'Neto');
+    $cabP = '<thead><tr><th style="width:60px">Número</th><th>Nombre</th><th>RFC</th><th>Fecha de pago</th><th>Forma</th>';
+    foreach ($colsP as $t) $cabP .= '<th class="n">' . $t . '</th>';
+    $cabP .= '</tr></thead>';
+    $sumP = function ($lista) use ($colsP) { $t = array('n' => 0); foreach ($colsP as $k => $x) $t[$k] = 0;
+        foreach ($lista as $e) { $t['n']++; foreach ($colsP as $k => $x) $t[$k] += $e[$k]; } return $t; };
+    $filaP = function ($txt, $t) use ($colsP, $m) {
+        $r = '<tr class="tot"><td></td><td colspan="4">' . $txt . ' (' . $t['n'] . ' empleados)</td>';
+        foreach ($colsP as $k => $x) $r .= '<td class="n">' . $m($t[$k]) . '</td>';
+        return $r . '</tr>';
+    };
+    if (!$empleados) { ?><div class="nota" style="color:#a00">No hay pagos de reparto de utilidades en el ejercicio <?php echo (int) $ejercicio; ?><?php echo $grupoTexto ? ' para ' . $h($grupoTexto) : ''; ?>.</div><?php }
+    elseif (!$o['soloTotales']) { $primero = true;
+        foreach ($grupos as $g => $lista) { ?>
+    <?php if ($clave) { ?><div class="grupo<?php echo !$primero && $o['paginaNueva'] ? ' salto' : ''; ?>"><?php echo $etiqCorte . ': ' . $h($g ?: 'Sin ' . strtolower($etiqCorte)); ?></div><?php } ?>
+    <table class="chica"><?php echo $cabP; ?>
+        <?php foreach ($lista as $e) { ?>
+        <tr><td><?php echo $h($e['numero']); ?></td><td><?php echo $h($e['nombre']) . ($e['estatus'] === 'B' ? ' <i>(baja)</i>' : ''); ?></td><td><?php echo $h($e['rfc']); ?></td>
+            <td><?php echo implode(', ', array_map($fe, $e['fechas'])); ?></td><td><?php echo $h(isset($formas[$e['formaPago']]) ? $formas[$e['formaPago']] : $e['formaPago']); ?></td>
+            <?php foreach ($colsP as $k => $x) { ?><td class="n"><?php echo $m($e[$k]); ?></td><?php } ?></tr>
+        <?php } ?>
+        <?php echo $filaP($clave ? 'Total ' . $h($g ?: 'sin ' . strtolower($etiqCorte)) : 'Total', $sumP($lista)); ?>
+    </table>
+    <?php $primero = false; } }
+    if ($empleados) { ?>
+    <div class="sec<?php echo !$o['soloTotales'] && $o['paginaNueva'] ? ' salto' : ''; ?>">Totales del ejercicio <?php echo (int) $ejercicio; ?></div>
+    <table class="chica" style="width:auto">
+        <thead><tr><th>Empleados</th><th class="n">Pagos</th><?php foreach ($colsP as $t) { ?><th class="n"><?php echo $t; ?></th><?php } ?></tr></thead>
+        <tr class="tot"><td><?php echo (int) $T['empleados']; ?></td><td class="n"><?php echo (int) $T['pagos']; ?></td><?php foreach ($colsP as $k => $x) { ?><td class="n"><?php echo $m($T[$k]); ?></td><?php } ?></tr>
+    </table>
+    <?php if ($nominasPtu) { ?>
+    <div class="sec">Nóminas de reparto de utilidades</div>
+    <table class="chica" style="width:auto">
+        <thead><tr><th>Fecha de pago</th><th class="n">Importe a repartir</th><th class="n">% por ingresos</th><th class="n">% por días</th><th class="n">Días mínimos</th><th class="n">Ingreso máximo</th><th class="n">Pagos</th><th class="n">PTU pagada</th></tr></thead>
+        <?php foreach ($nominasPtu as $x) { ?>
+        <tr><td><?php echo $fe($x['pago']); ?></td><td class="n"><?php echo $m($x['importe']); ?></td><td class="n"><?php echo $u($x['pctIngresos']); ?>%</td>
+            <td class="n"><?php echo $u(100 - $x['pctIngresos']); ?>%</td><td class="n"><?php echo (int) $x['diasMinimos']; ?></td>
+            <td class="n"><?php echo $x['ingresoMaximo'] > 0 ? $m($x['ingresoMaximo']) : 'Sin tope'; ?></td><td class="n"><?php echo (int) $x['pagos']; ?></td><td class="n"><?php echo $m($x['pagado']); ?></td></tr>
+        <?php } ?>
+    </table>
+    <?php } } ?>
+    <div class="nota">Pagos de las nóminas de reparto de utilidades (tipo R) de Microsip con fecha de pago en el ejercicio. PTU = percepciones de tipo SAT 003;
+        otras percepciones y otras deducciones = el resto del pago (subsidio, pensión alimenticia, etc.); neto = percepciones − deducciones.
+        <?php if (!empty($noAplicados)) { ?><b><?php echo (int) $noAplicados; ?> pago(s) todavía no están aplicados.</b><?php } ?></div>
 <?php } ?>
 </div>
 </body></html>
