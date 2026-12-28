@@ -16,7 +16,7 @@ $herramientas = array('Preferencias de la empresa', 'Período de trabajo', '-', 
 // Lo que ya existe en el sistema
 $repHechos = array('Listado de la nómina' => 'listado', 'Listado de la nómina tabular' => 'tabular', 'Desglose de moneda' => 'moneda',
     'Relación de pagos de nómina' => 'pagos', 'Relaciones de la nómina' => 'relaciones',
-    'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro', 'Incidencias' => 'incidencias', 'PTU del ejercicio' => 'ptu', 'Empleados' => 'empleados', 'CFDI cancelados de pagos de nómina' => 'cfdicancel', 'Determinación del reparto de utilidades' => 'ptudet', 'Períodos vacacionales' => 'vacaciones');
+    'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro', 'Incidencias' => 'incidencias', 'PTU del ejercicio' => 'ptu', 'Empleados' => 'empleados', 'CFDI cancelados de pagos de nómina' => 'cfdicancel', 'Determinación del reparto de utilidades' => 'ptudet', 'Períodos vacacionales' => 'vacaciones', 'Declaración anual de riesgos de trabajo' => 'riesgos', 'Impuesto anual de los empleados' => 'isranual');
 $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de la empresa' => 'NominaCatalogos');
 ?>
 <style>
@@ -217,6 +217,10 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <select name="tipoInc" class="form-control form-control-sm" style="width:auto">
                         <option value="">Todas</option><option value="I">Ingresos</option><option value="R">Reingresos</option><option value="B">Bajas</option>
                         <option value="S">Cambios de salario</option><option value="P">Cambios de registro patronal</option></select></div>
+                <div class="d-flex align-items-center flex-wrap mb-2" data-rep="isranual" style="gap:6px 10px"><span>Ejercicio:</span><select name="anioIa" class="form-control form-control-sm" style="width:auto"><?php for ($y = (int) date('Y'); $y >= (int) date('Y') - 6; $y--) { ?><option value="<?php echo $y; ?>"><?php echo $y; ?></option><?php } ?></select>
+                    <label class="mb-0"><input type="checkbox" name="soloAplican" value="1"> Sólo los empleados con cálculo anual</label></div>
+                <div class="d-flex align-items-center flex-wrap mb-2" data-rep="riesgos" style="gap:6px 10px"><span>Año:</span><select name="anioRt" class="form-control form-control-sm" style="width:auto"><?php for ($y = (int) date('Y'); $y >= (int) date('Y') - 6; $y--) { ?><option value="<?php echo $y; ?>"<?php echo $y === (int) date('Y') - 1 ? ' selected' : ''; ?>><?php echo $y; ?></option><?php } ?></select>
+                    <label class="mb-0"><input type="checkbox" name="todasRt" value="1" checked> Sumar las demás empresas con el mismo registro patronal</label></div>
                 <div class="d-flex align-items-center flex-wrap mb-2" data-rep="vacaciones" style="gap:6px 10px"><span>Al</span><input type="date" name="corte" id="msRepCorte" class="form-control form-control-sm" style="width:auto">
                     <span>Períodos:</span><select name="periodosVac" class="form-control form-control-sm" style="width:auto"><option value="1">El último</option><option value="2">Los 2 últimos</option><option value="3" selected>Los 3 últimos</option><option value="5">Los 5 últimos</option><option value="0">Todos</option></select>
                     <select name="estatusVac" class="form-control form-control-sm" style="width:auto"><option value="A">Activos</option><option value="AI">Activos e inactivos</option></select>
@@ -229,10 +233,10 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="conceptos" value="1" checked> Conceptos</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="moneda" value="1"> Desglose de moneda</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="obligaciones" value="1"> Obligaciones patronales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
                 </div>
-                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu empleados cfdicancel ptudet vacaciones"><span class="mr-2">Orden del reporte:</span>
+                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu empleados cfdicancel ptudet vacaciones isranual"><span class="mr-2">Orden del reporte:</span>
                     <select name="orden" id="msRepOrden" class="form-control form-control-sm" style="width:auto">
                         <option value="numero">Por número</option><option value="nombre">Por nombre</option><option value="departamento">Por departamento</option>
                         <option value="cuenta">Por cuenta bancaria (cheques y transferencias)</option></select></div>

@@ -11,8 +11,10 @@
  *   ahorro     = Ahorro de los empleados: estado de cuenta por concepto de ahorro en el período (NominaReportesModel::ahorro)
  *   incidencias = Incidencias: ingresos, reingresos, bajas, cambios de salario y de registro patronal (NominaReportesModel::incidencias)
  *   ptu        = PTU del ejercicio: pagos de las nóminas de reparto de utilidades del año (NominaReportesModel::ptu)
+ *   riesgos    = Declaración anual de riesgos de trabajo: prima de riesgo por registro patronal (NominaReportesModel::riesgosTrabajo)
  *   vacaciones = Períodos vacacionales: días de vacaciones por año de servicio, disfrutados y pendientes (NominaReportesModel::periodosVacacionales)
  *   ptudet     = Determinación del reparto de utilidades de una nómina de PTU (NominaReportesModel::determinacionPtu)
+ *   isranual   = Impuesto anual de los empleados: cálculo anual del ISR, a cargo / a favor (NominaReportesModel::isrAnual)
  *   cfdicancel = CFDI cancelados de pagos de nómina, por fecha de cancelación (NominaReportesModel::cfdiCancelados)
  */
 $m = function ($v) { return $v === null || $v === '' ? '' : number_format((float) $v, 2); };
@@ -22,7 +24,7 @@ $h = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); 
 $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
 $formas = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
 $titulos = array('moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
-    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina', 'ptudet' => 'Determinación del reparto de utilidades', 'vacaciones' => 'Períodos vacacionales');
+    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina', 'ptudet' => 'Determinación del reparto de utilidades', 'vacaciones' => 'Períodos vacacionales', 'riesgos' => 'Declaración anual de riesgos de trabajo', 'isranual' => 'Impuesto anual de los empleados');
 $porPeriodo = isset($periodo);
 $o = $opciones; $n = $nomina; $titulo = $titulos[$reporte];
 $porDepto = $o['orden'] === 'departamento';
@@ -73,12 +75,14 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
             <div class="tit"><?php echo $h($titulo); ?></div>
             <?php if ($porPeriodo) { ?><div>Período del <?php echo $fe($periodo['del']); ?> al <?php echo $fe($periodo['al']); ?> (<?php echo $reporte === 'incidencias' ? 'fecha de la incidencia' : ($reporte === 'cfdicancel' ? 'fecha de cancelación' : 'fecha de pago'); ?>)</div>
             <?php if ($reporte === 'incidencias' && $o['tipoInc'] !== '' && isset(NominaReportesModel::$tiposIncidencia[$o['tipoInc']])) { ?><div>Tipo de incidencia: <?php echo $h(NominaReportesModel::$tiposIncidencia[$o['tipoInc']]); ?></div><?php } ?>
+            <?php } elseif ($reporte === 'riesgos') { ?><div>Período del 01/01/<?php echo (int) $riesgos['anio']; ?> al 31/12/<?php echo (int) $riesgos['anio']; ?><?php echo $riesgos['todas'] ? ' — todas las empresas con el mismo registro patronal' : ' — solo esta empresa'; ?></div>
+            <?php } elseif ($reporte === 'isranual') { ?><div>Ejercicio <?php echo (int) $isrAnual['anio']; ?> (pagos del 01/01 al 31/12)<?php echo $isrAnual['soloAplican'] ? ' — solo empleados con cálculo anual' : ''; ?></div>
             <?php } elseif ($reporte === 'vacaciones') { ?><div>Al <?php echo $fe($vacaciones['corte']); ?> — <?php echo $vacaciones['periodos'] > 0 ? ($vacaciones['periodos'] == 1 ? 'el último período' : 'los ' . (int) $vacaciones['periodos'] . ' últimos períodos') : 'todos los períodos'; ?></div>
             <?php } elseif ($reporte === 'ptu') { ?><div>Ejercicio de pago <?php echo (int) $ejercicio; ?> (nóminas de reparto de utilidades)</div>
             <?php } else { ?><div>Nómina <?php echo $h(isset($tipos[$n['tipo']]) ? $tipos[$n['tipo']] : $n['tipo']); ?> <?php echo $h($n['frecuencia']); ?>
                 <?php if ($n['del']) { ?>del <?php echo $fe($n['del']); ?> al <?php echo $fe($n['al']); ?><?php } ?></div><?php } ?>
             <?php if ($grupoTexto) { ?><div><?php echo $h($grupoTexto); ?></div><?php } ?></div>
-        <div style="text-align:right"><?php if (!$porPeriodo && !in_array($reporte, array('ptu', 'vacaciones'), true)) { ?>Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br><?php } ?>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
+        <div style="text-align:right"><?php if (!$porPeriodo && !in_array($reporte, array('ptu', 'vacaciones', 'riesgos', 'isranual'), true)) { ?>Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br><?php } ?>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
     </div>
 
 <?php /* =================== DESGLOSE DE MONEDA =================== */ if ($reporte === 'moneda') {
@@ -488,6 +492,46 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
         <?php if (!empty($noAplicados)) { ?><b><?php echo (int) $noAplicados; ?> pago(s) todavía no están aplicados.</b><?php } ?></div>
 <?php } ?>
 <?php
+/* =================== DECLARACIÓN ANUAL DE RIESGOS DE TRABAJO =================== */ if ($reporte === 'riesgos') {
+    $p5 = function ($v) { return $v === null ? '—' : number_format((float) $v, 5) . '%'; };
+    $primero = true;
+    foreach ($registros as $R) { ?>
+    <div class="grupo<?php echo !$primero ? ' salto' : ''; ?>">Registro patronal <?php echo $h($R['numero']); ?> — <?php echo $h($R['descripcion']); ?><?php echo $R['clase'] ? ' (clase ' . $h($R['clase']) . ')' : ''; ?></div>
+    <table class="chica" style="width:auto; margin-top:4px">
+        <thead><tr><th>Empresa de Microsip</th><th class="n">Empleados con pagos</th><th class="n">Días cotizados</th><th class="n">Prima vigente en Microsip</th></tr></thead>
+        <?php foreach ($R['empresas'] as $e) { ?><tr><td><?php echo $h($e['nombre']); ?></td><td class="n"><?php echo (int) $e['empleados']; ?></td><td class="n"><?php echo number_format($e['diasCotizados'], 2); ?></td><td class="n"><?php echo $p5($e['prima']); ?></td></tr><?php } ?>
+        <tr class="tot"><td>Total</td><td></td><td class="n"><?php echo number_format($R['diasCotizados'], 2); ?></td><td></td></tr>
+    </table>
+    <table class="chica" style="width:auto; margin-top:8px">
+        <tr><td>S = días subsidiados por incapacidad temporal</td><td class="n"><b><?php echo (int) $R['S']; ?></b></td></tr>
+        <tr><td>I = suma de los porcentajes de incapacidad permanente / 100</td><td class="n"><b><?php echo number_format($R['I'], 4); ?></b></td></tr>
+        <tr><td>D = defunciones</td><td class="n"><b><?php echo (int) $R['D']; ?></b></td></tr>
+        <tr><td>N = trabajadores promedio expuestos al riesgo (días cotizados / 365)</td><td class="n"><b><?php echo number_format($R['N'], 4); ?></b></td></tr>
+        <tr><td>V = 28 · F = 2.3 · M = 0.005</td><td></td></tr>
+        <tr><td>Prima = [(S / 365) + V × (I + D)] × (F / N) + M</td><td class="n"><b><?php echo $p5($R['primaCalculada']); ?></b></td></tr>
+        <tr><td>Prima anterior (la del registro en esta empresa)</td><td class="n"><?php echo $p5($R['primaAnterior']); ?></td></tr>
+        <tr class="tot"><td>Prima a declarar (máximo ±1 punto contra la anterior, entre 0.5% y 15%)</td><td class="n"><?php echo $p5($R['primaNueva']); ?></td></tr>
+    </table>
+    <div class="sec">Casos de riesgo de trabajo en <?php echo (int) $riesgos['anio']; ?> (<?php echo count($R['casos']); ?>)</div>
+    <?php if (!$R['casos']) { ?><div class="nota">Sin incapacidades por riesgo de trabajo capturadas en Microsip en el año.</div><?php } else { ?>
+    <table class="chica">
+        <thead><tr><?php if ($riesgos['todas']) { ?><th>Empresa</th><?php } ?><th>Número</th><th>Nombre / NSS</th><th>Fecha</th><th>Folio</th><th>Tipo de riesgo</th><th>Secuela</th><th>Control</th>
+            <th class="n">Días</th><th class="n">Días en el año</th><th class="n">% IP</th></tr></thead>
+        <?php $sd = 0; foreach ($R['casos'] as $c) { if ($c['cuenta']) $sd += $c['diasAnio']; ?>
+        <tr<?php echo $c['cuenta'] ? '' : ' style="color:#888"'; ?>><?php if ($riesgos['todas']) { ?><td><?php echo $h($c['empresa']); ?></td><?php } ?><td><?php echo $h($c['numero']); ?></td>
+            <td><?php echo $h($c['nombre']); ?><br><?php echo $h($c['imss']); ?></td><td><?php echo $fe($c['fecha']); ?></td><td><?php echo $h($c['folio']); ?></td>
+            <td><?php echo $h($c['tipo']) . ($c['cuenta'] ? '' : ' <i>(no cuenta)</i>'); ?></td><td><?php echo $h($c['secuela']); ?></td><td><?php echo $h($c['control']); ?></td>
+            <td class="n"><?php echo (int) $c['dias']; ?></td><td class="n"><?php echo (int) $c['diasAnio']; ?></td><td class="n"><?php echo $c['porcentaje'] > 0 ? $u($c['porcentaje']) . '%' : ''; ?></td></tr>
+        <?php } ?>
+        <tr class="tot"><td colspan="<?php echo $riesgos['todas'] ? 9 : 8; ?>">Días subsidiados que cuentan (sin accidentes de trayecto)</td><td class="n"><?php echo (int) $sd; ?></td><td></td></tr>
+    </table>
+    <?php } $primero = false; } ?>
+    <?php if ($riesgos['errores']) { ?><div class="nota" style="color:#a00">No se pudo leer: <?php echo $h(implode('; ', $riesgos['errores'])); ?></div><?php } ?>
+    <div class="nota">Estimación con los datos de Microsip (LSS art. 72 y 74): días cotizados de los pagos de nómina del año e incapacidades por riesgo de trabajo
+        capturadas, según el registro patronal que tiene hoy cada empleado. Los accidentes de trayecto no cuentan. El IMSS determina la prima con sus propios
+        registros (avisos ST-1/ST-2/ST-3 y días cotizados del SUA): compárala con la relación de casos que envía el IMSS antes de presentar la declaración en febrero.</div>
+<?php } ?>
+<?php
 /* =================== PERÍODOS VACACIONALES =================== */ if ($reporte === 'vacaciones') {
     $T = $totales;
     $d2 = function ($v) { return $v === null ? '' : (rtrim(rtrim(number_format((float) $v, 2), '0'), '.') ?: '0'); };
@@ -625,6 +669,74 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     <?php } ?>
     <div class="nota">Timbres de pagos de nómina cancelados en Microsip con fecha de cancelación dentro del período (el pago ya no está en la nómina).
         Los importes son los del CFDI cancelado. Departamento y filtros son los datos actuales del empleado. El SAT pide el motivo de cancelación desde 2022; antes no se registraba.</div>
+<?php } ?>
+<?php
+/* =================== IMPUESTO ANUAL DE LOS EMPLEADOS =================== */ if ($reporte === 'isranual') {
+    $A = $isrAnual; $T = $totales; $hayCalc = !empty($A['calculo']);
+    $cabA = '<thead><tr><th style="width:50px">Número</th><th>Nombre / RFC</th><th class="n">Percepciones</th><th class="n">Exento</th><th class="n">Gravable</th>'
+        . '<th class="n">ISR anual</th><th class="n">Subsidio causado</th><th class="n">ISR del ejercicio</th><th class="n">ISR retenido</th>'
+        . '<th class="n">A cargo</th><th class="n">A favor</th>' . ($hayCalc ? '<th class="n">Pagado Microsip</th>' : '') . '<th>Observaciones</th></tr></thead>';
+    $filaA = function ($e) use ($h, $m, $fe, $hayCalc) {
+        $obs = array();
+        if (!$e['aplica']) $obs[] = 'No aplica: ' . $h($e['motivo']);
+        else {
+            if ($e['sinAjuste']) $obs[] = 'Subsidio mayor al ISR: sin ajuste';
+            if ($hayCalc) {
+                if (!$e['enCalculo']) $obs[] = '<span style="color:#a00">No cobró en la nómina del cálculo</span>';
+                elseif (abs($e['aFavor'] - $e['pagadoMicrosip']) >= 0.02) $obs[] = '<span style="color:#a00">Microsip: ' . ($e['pagadoMicrosip'] > 0 ? 'pagó ' . $m($e['pagadoMicrosip']) : 'no lo compensó') . '</span>';
+                elseif ($e['aCargo'] >= 0.02) $obs[] = '<span style="color:#a00">Microsip no retuvo el ISR a cargo</span>';
+            }
+        }
+        if ($e['alta']) $obs[] = 'Alta en la empresa el ' . $fe($e['alta']);
+        $ap = $e['aplica'];
+        return '<tr' . ($ap ? '' : ' style="color:#888"') . '><td>' . $h($e['numero']) . '</td><td>' . $h($e['nombre']) . '<br>' . $h($e['rfc']) . '</td>'
+            . '<td class="n">' . $m($e['percepciones']) . '</td><td class="n">' . $m($e['exento']) . '</td><td class="n">' . $m($e['gravable']) . '</td>'
+            . '<td class="n">' . ($ap ? $m($e['isrAnual']) : '') . '</td><td class="n">' . $m($e['subsidio']) . '</td><td class="n">' . ($ap ? $m($e['isrEjercicio']) : '') . '</td>'
+            . '<td class="n">' . $m($e['retenido']) . '</td><td class="n">' . ($ap && $e['aCargo'] > 0 ? '<b>' . $m($e['aCargo']) . '</b>' : '') . '</td>'
+            . '<td class="n">' . ($ap && $e['aFavor'] > 0 ? '<b>' . $m($e['aFavor']) . '</b>' : '') . '</td>'
+            . ($hayCalc ? '<td class="n">' . ($e['pagadoMicrosip'] > 0 ? $m($e['pagadoMicrosip']) : '') . '</td>' : '')
+            . '<td style="white-space:normal">' . implode('<br>', $obs) . '</td></tr>';
+    };
+    $sumA = function ($lista) { $t = array('n' => 0, 'percepciones' => 0, 'exento' => 0, 'gravable' => 0, 'isrAnual' => 0, 'subsidio' => 0, 'isrEjercicio' => 0,
+            'retenido' => 0, 'aCargo' => 0, 'aFavor' => 0, 'pagadoMicrosip' => 0);
+        foreach ($lista as $e) { $t['n']++; foreach (array('percepciones', 'exento', 'gravable', 'subsidio', 'retenido', 'pagadoMicrosip') as $k) $t[$k] += $e[$k];
+            if ($e['aplica']) foreach (array('isrAnual', 'isrEjercicio', 'aCargo', 'aFavor') as $k) $t[$k] += $e[$k]; }
+        return $t; };
+    $filaTA = function ($txt, $t) use ($m, $hayCalc) {
+        return '<tr class="tot"><td colspan="2">' . $txt . ' (' . $t['n'] . ' empleados)</td><td class="n">' . $m($t['percepciones']) . '</td><td class="n">' . $m($t['exento']) . '</td>'
+            . '<td class="n">' . $m($t['gravable']) . '</td><td class="n">' . $m($t['isrAnual']) . '</td><td class="n">' . $m($t['subsidio']) . '</td><td class="n">' . $m($t['isrEjercicio']) . '</td>'
+            . '<td class="n">' . $m($t['retenido']) . '</td><td class="n">' . $m($t['aCargo']) . '</td><td class="n">' . $m($t['aFavor']) . '</td>'
+            . ($hayCalc ? '<td class="n">' . $m($t['pagadoMicrosip']) . '</td>' : '') . '<td></td></tr>';
+    };
+    if (!$empleados) { ?><div class="nota" style="color:#a00">No hay empleados con pagos en <?php echo (int) $A['anio']; ?><?php echo $grupoTexto ? ' para ' . $h($grupoTexto) : ''; ?>.</div><?php }
+    elseif (!$o['soloTotales']) { $primero = true;
+        foreach ($grupos as $g => $lista) { ?>
+    <?php if ($clave) { ?><div class="grupo<?php echo !$primero && $o['paginaNueva'] ? ' salto' : ''; ?>"><?php echo $etiqCorte . ': ' . $h($g ?: 'Sin ' . strtolower($etiqCorte)); ?></div><?php } ?>
+    <table class="chica"><?php echo $cabA; ?>
+        <?php foreach ($lista as $e) echo $filaA($e); ?>
+        <?php echo $filaTA($clave ? 'Total ' . $h($g ?: 'sin ' . strtolower($etiqCorte)) : 'Total', $sumA($lista)); ?>
+    </table>
+    <?php $primero = false; } }
+    if ($empleados) { ?>
+    <div class="sec<?php echo !$o['soloTotales'] && $o['paginaNueva'] ? ' salto' : ''; ?>">Totales del ejercicio <?php echo (int) $A['anio']; ?></div>
+    <table class="chica" style="width:auto">
+        <tr><td>Empleados con pagos en el año</td><td class="n"><?php echo (int) $T['empleados']; ?></td></tr>
+        <tr><td>Con cálculo anual</td><td class="n"><?php echo (int) $T['aplican']; ?></td></tr>
+        <tr><td>ISR anual (tarifa) de quienes tienen cálculo</td><td class="n"><?php echo $m($T['isrAnual']); ?></td></tr>
+        <tr><td>Subsidio causado de quienes tienen cálculo</td><td class="n"><?php echo $m($T['subsidio']); ?></td></tr>
+        <tr><td>ISR del ejercicio</td><td class="n"><?php echo $m($T['isrEjercicio']); ?></td></tr>
+        <tr><td>ISR a cargo (<?php echo (int) $T['conCargo']; ?> empleados)</td><td class="n"><?php echo $m($T['aCargo']); ?></td></tr>
+        <tr><td>Saldo a favor (<?php echo (int) $T['conFavor']; ?> empleados)</td><td class="n"><?php echo $m($T['aFavor']); ?></td></tr>
+        <?php if ($hayCalc) { ?><tr><td>Saldo a favor pagado por Microsip (concepto de compensación anual)</td><td class="n"><?php echo $m($T['pagadoMicrosip']); ?></td></tr><?php } ?>
+    </table>
+    <?php } ?>
+    <div class="nota">Tarifa: <?php echo $h($A['tarifa']); ?> de Microsip<?php echo $A['tarifaAnio'] != $A['anio'] ? ' <b style="color:#a00">(no hay tarifa anual de ' . (int) $A['anio'] . ' en Microsip)</b>' : ''; ?>.
+        <?php if ($hayCalc) { ?>Microsip hizo el cálculo anual en la nómina pagada el <?php echo implode(', ', array_map(function ($c) use ($fe) { return $fe($c['pago']); }, $A['calculo'])); ?>: el ISR a cargo
+        lo retiene en esa nómina (ya queda dentro del ISR retenido) y el saldo a favor lo paga con el concepto de compensación anual.
+        <?php } else { ?>Microsip todavía no hace el cálculo anual de este ejercicio (ninguna nómina marcada "Calcular ISR anual"): las cifras son lo que resultaría con lo pagado hasta hoy.<?php } ?><br>
+        ISR anual = tarifa anual sobre el total gravado del año; ISR del ejercicio = ISR anual − subsidio causado; diferencia = ISR retenido − ISR del ejercicio
+        (si el subsidio es mayor que el ISR, desde 2024 se devuelve lo retenido; antes no había ajuste). No aplica (art. 97 LISR) a quien no trabajó todo el año
+        (fecha de ingreso después del 1 de enero o baja antes del 1 de diciembre), con ingresos mayores a $400,000 o que presenta su propia declaración.</div>
 <?php } ?>
 </div>
 </body></html>

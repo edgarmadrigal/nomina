@@ -544,6 +544,224 @@ class NominaReportesModel extends CI_Model {
             'empleados' => $lista, 'totales' => $tot, 'vacaciones' => array('corte' => $corte, 'periodos' => $nPer));
     }
 
+    /** Catálogos del IMSS de las incapacidades por riesgo de trabajo (INCAPACIDADES.TIPO_RIESGO, SECUELA, CONTROL_INCAP). */
+    public static $tiposRiesgo = array('1' => 'Accidente de trabajo', '2' => 'Accidente de trayecto', '3' => 'Enfermedad de trabajo');
+    public static $secuelas = array('0' => 'Ninguna', '1' => 'Incapacidad temporal', '2' => 'Valuación inicial provisional', '3' => 'Valuación inicial definitiva',
+        '4' => 'Defunción', '5' => 'Recaída', '6' => 'Valuación posterior a la fecha de alta', '7' => 'Revaluación provisional', '8' => 'Recaída sin alta médica',
+        '9' => 'Revaluación definitiva');
+    public static $controlesIncap = array('0' => 'Ninguno', '1' => 'Única', '2' => 'Inicial', '3' => 'Subsecuente', '4' => 'Alta médica o ST-2',
+        '5' => 'Valuación o ST-3', '6' => 'Defunción o ST-3', '7' => 'Prenatal', '8' => 'Enlace', '9' => 'Postnatal');
+
+    /**
+     * Declaración anual de riesgos de trabajo (como Microsip / SUA): determinación de la prima de riesgo de trabajo por registro patronal
+     * del año calendario (LSS art. 72): prima = [(S/365) + V × (I + D)] × (F/N) + M, con V = 28, F = 2.3, M = 0.005;
+     * S = días subsidiados por incapacidad temporal en el año, I = suma de los porcentajes de incapacidad permanente / 100,
+     * D = defunciones, N = trabajadores promedio expuestos (días cotizados / 365). Los accidentes de trayecto no cuentan.
+     * La nueva prima sube o baja como máximo 1 punto contra la anterior y queda entre 0.5% y 15% (LSS art. 74).
+     * El IMSS declara por registro patronal: con $o['todas'] se suman las empresas de Microsip que comparten el registro.
+     * El registro patronal de cada empleado es el que tiene hoy en Microsip.
+     */
+    public function riesgosTrabajo($empresa, $anio, array $o)
+    {
+        $anio = (int) $anio;
+        if ($anio < 2000 || $anio > 2100) throw new Exception('Indica el año.');
+        $regs = array();   // número de registro => datos
+        foreach ($this->oq($empresa, "SELECT r.REG_PATRONAL_ID AS ID, TRIM(r.NUM_REG_PATRONAL) AS NUM, r.DESCRIPCION AS DESCR, r.PRIMA_RIESGO AS PRIMA, r.CLASE_RIESGO_SAT AS CLASE FROM REG_PATRONALES r") as $r) {
+            $num = strtoupper(self::t($r['NUM']));
+            if ($num === '' || (!empty($o['valor']) && isset($o['grupo']) && $o['grupo'] === 'registro' && (int) $r['ID'] !== (int) $o['valor'])) continue;
+            $regs[$num] = array('numero' => $num, 'descripcion' => self::t($r['DESCR']), 'clase' => self::t($r['CLASE']), 'primaAnterior' => (float) $r['PRIMA'],
+                'empresas' => array(), 'diasCotizados' => 0, 'S' => 0, 'I' => 0, 'D' => 0, 'casos' => array());
+        }
+        if (!$regs) throw new Exception('La empresa no tiene registros patronales.');
+        $empresas = array();
+        foreach ($this->NominaModel->empresas() as $e) if ((int) $e['id'] === (int) $empresa || !empty($o['todas'])) $empresas[(int) $e['id']] = $e['nombre'];
+        $y1 = strtotime("$anio-01-01"); $y2 = strtotime("$anio-12-31"); $errores = array();
+        $lista = "'" . implode("', '", array_keys($regs)) . "'";
+        foreach ($empresas as $eid => $enombre) {
+            try {
+                $ids = array();
+                foreach ($this->oq($eid, "SELECT r.REG_PATRONAL_ID AS ID, UPPER(TRIM(r.NUM_REG_PATRONAL)) AS NUM, r.PRIMA_RIESGO AS PRIMA FROM REG_PATRONALES r WHERE UPPER(TRIM(r.NUM_REG_PATRONAL)) IN ($lista)") as $r)
+                    $ids[(int) $r['ID']] = array('num' => $r['NUM'], 'prima' => (float) $r['PRIMA']);
+                if (!$ids) continue;
+                $in = implode(',', array_keys($ids));
+                $dc = array(); $act = array();
+                foreach ($this->oq($eid, "SELECT e.REG_PATRONAL_ID AS RID, SUM(p.DIAS_COT) AS DC, COUNT(DISTINCT p.EMPLEADO_ID) AS EMPS FROM PAGOS_NOMINA p JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID " .
+                             "WHERE e.REG_PATRONAL_ID IN ($in) AND p.FECHA BETWEEN '$anio-01-01' AND '$anio-12-31' AND p.TIPO_NOM NOT IN ('R', 'A') GROUP BY 1") as $r) {
+                    $dc[(int) $r['RID']] = (float) $r['DC']; $act[(int) $r['RID']] = (int) $r['EMPS']; }
+                foreach ($ids as $rid => $x) {
+                    $R = &$regs[$x['num']];
+                    $R['empresas'][] = array('id' => $eid, 'nombre' => $enombre, 'diasCotizados' => isset($dc[$rid]) ? $dc[$rid] : 0,
+                        'empleados' => isset($act[$rid]) ? $act[$rid] : 0, 'prima' => $x['prima']);
+                    $R['diasCotizados'] += isset($dc[$rid]) ? $dc[$rid] : 0;
+                    unset($R);
+                }
+                foreach ($this->oq($eid, "SELECT i.INCAPACIDAD_ID AS ID, i.FECHA AS F, i.DIAS AS D, i.FOLIO AS FOLIO, i.TIPO_RIESGO AS TR, i.SECUELA AS SEC, " .
+                             "i.CONTROL_INCAP AS CTL, i.PORCENTAJE AS PCT, e.REG_PATRONAL_ID AS RID, TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.REG_IMSS AS IMSS " .
+                             "FROM INCAPACIDADES i JOIN EMPLEADOS e ON e.EMPLEADO_ID = i.EMPLEADO_ID WHERE i.RAMO = 'R' AND e.REG_PATRONAL_ID IN ($in) " .
+                             "AND i.FECHA BETWEEN '" . ($anio - 1) . "-01-01' AND '$anio-12-31'") as $r) {
+                    $f = self::f($r['F']); $a = strtotime($f); $b = $a + ((int) $r['D'] - 1) * 86400;
+                    $enAnio = (int) $r['D'] > 0 ? max(0, (int) round((min($b, $y2) - max($a, $y1)) / 86400) + 1) : 0;
+                    $enAnioFecha = substr($f, 0, 4) === (string) $anio;
+                    if (!$enAnio && !$enAnioFecha) continue;
+                    $tr = trim((string) $r['TR']); $sec = trim((string) $r['SEC']); $ctl = trim((string) $r['CTL']); $pct = (float) $r['PCT'];
+                    $cuenta = $tr !== '2';
+                    $num = $ids[(int) $r['RID']]['num'];
+                    $R = &$regs[$num];
+                    if ($cuenta) {
+                        $R['S'] += $enAnio;
+                        if ($enAnioFecha && $pct > 0) $R['I'] += $pct / 100;
+                        if ($enAnioFecha && ($sec === '4' || $ctl === '6')) $R['D']++;
+                    }
+                    $R['casos'][] = array('empresa' => $enombre, 'numero' => $r['NUMERO'], 'nombre' => self::t($r['NOMBRE']), 'imss' => self::t($r['IMSS']),
+                        'fecha' => $f, 'folio' => self::t($r['FOLIO']), 'dias' => (int) $r['D'], 'diasAnio' => $enAnio,
+                        'tipo' => isset(self::$tiposRiesgo[$tr]) ? self::$tiposRiesgo[$tr] : $tr, 'secuela' => isset(self::$secuelas[$sec]) ? self::$secuelas[$sec] : $sec,
+                        'control' => isset(self::$controlesIncap[$ctl]) ? self::$controlesIncap[$ctl] : $ctl, 'porcentaje' => $pct, 'cuenta' => $cuenta,
+                        'defuncion' => $sec === '4' || $ctl === '6');
+                    unset($R);
+                }
+            } catch (Exception $ex) {
+                $errores[] = $enombre . ': ' . $ex->getMessage();
+            }
+        }
+        foreach ($regs as &$R) {
+            $R['N'] = $R['diasCotizados'] / 365;
+            $R['primaCalculada'] = $R['N'] > 0 ? round((($R['S'] / 365) + 28 * ($R['I'] + $R['D'])) * (2.3 / $R['N']) + 0.005, 7) * 100 : null;
+            $ant = $R['primaAnterior'];
+            $nueva = $R['primaCalculada'] === null ? null : $R['primaCalculada'];
+            if ($nueva !== null && $ant > 0) $nueva = max($ant - 1, min($ant + 1, $nueva));
+            if ($nueva !== null) $nueva = max(0.5, min(15, $nueva));
+            $R['primaCalculada'] = $R['primaCalculada'] === null ? null : round($R['primaCalculada'], 5);
+            $R['primaNueva'] = $nueva === null ? null : round($nueva, 5);
+            usort($R['casos'], function ($a, $b) { return strcmp($a['fecha'], $b['fecha']) ?: strnatcmp($a['numero'], $b['numero']); });
+        }
+        unset($R);
+        return array('nomina' => array('id' => 0, 'pago' => "$anio-12-31", 'del' => "$anio-01-01", 'al' => "$anio-12-31", 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'empleados' => array(), 'registros' => array_values($regs), 'riesgos' => array('anio' => $anio, 'todas' => !empty($o['todas']), 'errores' => $errores));
+    }
+
+    /**
+     * Impuesto anual de los empleados (cálculo anual del ISR, art. 97 LISR), como lo hace Microsip en la nómina marcada
+     * "Calcular ISR anual" (validado al centavo contra el "Saldo a favor por compensación anual" de 2023, 2025 y 2026):
+     *   ISR anual = tarifa anual de Microsip (TABLAS_NO de tipo ID_INTERNO 'A', la del año o la anterior más reciente) sobre la suma de
+     *   TOTAL_PERCEP_GRAV de los pagos con fecha en el año; ISR del ejercicio = ISR anual − subsidio causado (Σ CAS_APLICADO);
+     *   diferencia = ISR retenido en el año (conceptos ID_INTERNO 8) − ISR del ejercicio: positiva = saldo a favor, negativa = a cargo.
+     *   Si el ISR anual no pasa del subsidio causado: desde 2024 se devuelve todo lo retenido; antes no había ajuste.
+     * No aplica (art. 97): quien no trabajó todo el año (ingreso o reingreso después del 1 de enero, o baja antes del 1 de diciembre),
+     * ingresos del año mayores a $400,000, o el empleado marcado sin cálculo anual (CALC_ISR_ANUAL = N, presenta su declaración).
+     * No entran los empleados con "no aplicar impuestos" (DESHAB_IMPTOS).
+     * @param array $o grupo/valor, orden (numero|nombre|departamento), soloAplican (bool)
+     */
+    public function isrAnual($empresa, $anio, array $o)
+    {
+        $anio = (int) $anio;
+        if ($anio < 2000 || $anio > 2100) throw new Exception('Indica el ejercicio.');
+        $del = "$anio-01-01"; $al = "$anio-12-31";
+        $w = self::filtroGrupo($o);
+        $base = "FROM PAGOS_NOMINA p JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID WHERE p.FECHA BETWEEN '$del' AND '$al' AND COALESCE(e.DESHAB_IMPTOS, 'N') <> 'S'$w";
+        $acum = array();
+        foreach ($this->oq($empresa, "SELECT p.EMPLEADO_ID AS EID, COUNT(*) AS N, SUM(p.TOTAL_PERCEP) AS TP, SUM(p.TOTAL_PERCEP_GRAV) AS TG, " .
+                     "SUM(p.TOTAL_PERCEP_EXEN) AS TE, SUM(p.CAS_APLICADO) AS CAS $base GROUP BY p.EMPLEADO_ID") as $r)
+            $acum[(int) $r['EID']] = array('pagos' => (int) $r['N'], 'percepciones' => (float) $r['TP'], 'gravable' => (float) $r['TG'],
+                'exento' => (float) $r['TE'], 'subsidio' => (float) $r['CAS'], 'retenido' => 0.0, 'subeEntregado' => 0.0, 'pagadoMicrosip' => 0.0);
+        foreach ($this->oq($empresa, "SELECT p.EMPLEADO_ID AS EID, c.ID_INTERNO AS II, SUM(d.IMPORTE) AS IMP FROM PAGOS_NOMINA_DET d " .
+                     "JOIN PAGOS_NOMINA p ON p.PAGO_NOMINA_ID = d.PAGO_NOMINA_ID JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID " .
+                     "JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = d.CONCEPTO_NO_ID WHERE p.FECHA BETWEEN '$del' AND '$al' " .
+                     "AND COALESCE(e.DESHAB_IMPTOS, 'N') <> 'S' AND c.ID_INTERNO IN ('7', '8', 'A')$w GROUP BY p.EMPLEADO_ID, c.ID_INTERNO") as $r) {
+            $id = (int) $r['EID'];
+            if (!isset($acum[$id])) continue;
+            $k = array('7' => 'subeEntregado', '8' => 'retenido', 'A' => 'pagadoMicrosip');
+            $acum[$id][$k[self::t($r['II'])]] += (float) $r['IMP'];
+        }
+
+        // Tarifa anual del ISR de Microsip (la del año; si no la capturaron, la más reciente anterior)
+        $tabla = $this->oq($empresa, "SELECT FIRST 1 t.TABLA_NO_ID AS ID, t.NOMBRE AS NOMBRE, t.ANO AS ANO FROM TABLAS_NO t JOIN TIPOS_TABLAS_NO tt " .
+            "ON tt.TIPO_TABLA_NO_ID = t.TIPO_TABLA_NO_ID WHERE tt.ID_INTERNO = 'A' AND t.ANO <= $anio ORDER BY t.ANO DESC, t.TABLA_NO_ID DESC");
+        if (!$tabla) throw new Exception("Microsip no tiene la tarifa anual del ISR de $anio.");
+        $tarifa = array();
+        foreach ($this->oq($empresa, "SELECT d.LIMITE_INFERIOR AS LI, d.CUOTA1 AS CUOTA, d.PCTJE1 AS PCT FROM TABLAS_NO_DET d WHERE d.TABLA_NO_ID = " .
+                     (int) $tabla[0]['ID'] . " ORDER BY d.LIMITE_INFERIOR") as $r)
+            $tarifa[] = array('li' => (float) $r['LI'], 'cuota' => (float) $r['CUOTA'], 'pct' => (float) $r['PCT']);
+        $isrTarifa = function ($b) use ($tarifa) {
+            $t = null;
+            foreach ($tarifa as $x) { if ($b >= $x['li']) $t = $x; else break; }
+            return $t ? round($t['cuota'] + ($b - $t['li']) * $t['pct'] / 100, 2) : 0.0;
+        };
+
+        // Nóminas en las que Microsip hizo el cálculo anual de este ejercicio
+        $calculo = array();
+        foreach ($this->oq($empresa, "SELECT n.NOMINA_ID AS ID, n.FECHA_PAGO AS FP FROM NOMINAS n WHERE n.CALCULAR_ISR_ANUAL AND EXISTS (SELECT 1 FROM PAGOS_NOMINA x " .
+                     "WHERE x.NOMINA_ID = n.NOMINA_ID AND x.FECHA BETWEEN '$del' AND '$al') ORDER BY n.FECHA_PAGO") as $r)
+            $calculo[] = array('id' => (int) $r['ID'], 'pago' => self::f($r['FP']));
+        // Empleados que cobraron algo en esa nómina: a los que no vinieron o vinieron en ceros Microsip no les hizo el ajuste
+        $enCalculo = array();
+        if ($calculo) foreach ($this->oq($empresa, "SELECT DISTINCT p.EMPLEADO_ID AS EID FROM PAGOS_NOMINA p WHERE p.TOTAL_PERCEP > 0 AND p.NOMINA_ID IN (" .
+                     implode(',', array_map(function ($c) { return $c['id']; }, $calculo)) . ")") as $r) $enCalculo[(int) $r['EID']] = true;
+
+        // Datos de los empleados y sus movimientos (ingreso, reingreso, baja) hasta fin de año
+        $emps = array(); $movs = array();
+        foreach (array_chunk(array_keys($acum), 1000) as $ids) {
+            $in = implode(',', $ids);
+            foreach ($this->oq($empresa, "SELECT e.EMPLEADO_ID AS EID, TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.RFC AS RFC, " .
+                         "e.FECHA_INGRESO AS FING, e.CALC_ISR_ANUAL AS CALC, dp.NOMBRE AS DEPTO FROM EMPLEADOS e " .
+                         "LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID WHERE e.EMPLEADO_ID IN ($in)") as $r) $emps[(int) $r['EID']] = $r;
+            foreach ($this->oq($empresa, "SELECT i.EMPLEADO_ID AS EID, i.TIPO AS TIPO, i.FECHA AS FECHA FROM INCIDENCIAS i " .
+                         "WHERE i.TIPO IN ('I', 'R', 'B') AND i.FECHA <= '$al' AND i.EMPLEADO_ID IN ($in) ORDER BY i.FECHA") as $r)
+                $movs[(int) $r['EID']][] = array('tipo' => self::t($r['TIPO']), 'fecha' => self::f($r['FECHA']));
+        }
+
+        $tope = 400000;
+        $lista = array();
+        $tot = array('empleados' => 0, 'aplican' => 0, 'percepciones' => 0, 'exento' => 0, 'gravable' => 0, 'isrAnual' => 0, 'subsidio' => 0,
+            'isrEjercicio' => 0, 'retenido' => 0, 'aFavor' => 0, 'aCargo' => 0, 'pagadoMicrosip' => 0, 'conFavor' => 0, 'conCargo' => 0);
+        foreach ($acum as $id => $a) {
+            if (!isset($emps[$id])) continue;
+            $e = $emps[$id];
+            // Como Microsip: el año completo se mide con la fecha de ingreso (antigüedad reconocida, aunque el alta en esta empresa
+            // sea posterior, p. ej. si viene de otra empresa del grupo); el último alta o reingreso del año solo se avisa.
+            // Baja = la última baja hasta fin de año sin alta o reingreso posterior.
+            $ingreso = self::f($e['FING']); $baja = null; $alta = null;
+            foreach (isset($movs[$id]) ? $movs[$id] : array() as $m) {
+                if ($m['tipo'] === 'B') $baja = $m['fecha'];
+                else { $baja = null; if ($m['fecha'] > $del) $alta = $m['fecha']; }
+            }
+            if ($alta && $ingreso && $alta <= $ingreso) $alta = null;
+            foreach (array('percepciones', 'gravable', 'exento', 'subsidio', 'retenido', 'subeEntregado', 'pagadoMicrosip') as $k) $a[$k] = round($a[$k], 2);
+            $motivo = '';
+            if (self::t($e['CALC']) === 'N') $motivo = 'Presenta su declaración (sin cálculo anual)';
+            elseif ($ingreso && $ingreso > $del) $motivo = 'Ingresó el ' . date('d/m/Y', strtotime($ingreso));
+            elseif ($baja && $baja < "$anio-12-01") $motivo = 'Baja el ' . date('d/m/Y', strtotime($baja));
+            elseif ($a['percepciones'] > $tope) $motivo = 'Ingresos mayores a $400,000';
+            $isrAnual = $isrTarifa($a['gravable']);
+            $ejercicio = round(max($isrAnual - $a['subsidio'], 0), 2);
+            $sinAjuste = $anio < 2024 && $isrAnual <= $a['subsidio'];   // antes del decreto de mayo de 2024 no se devolvía lo retenido
+            $dif = $sinAjuste ? 0.0 : round($a['retenido'] - $ejercicio, 2);
+            $x = array('numero' => $e['NUMERO'], 'nombre' => self::t($e['NOMBRE']), 'rfc' => self::t($e['RFC']), 'departamento' => self::t($e['DEPTO']),
+                'ingreso' => $ingreso, 'alta' => $alta, 'baja' => $baja, 'aplica' => $motivo === '', 'motivo' => $motivo, 'sinAjuste' => $sinAjuste, 'enCalculo' => isset($enCalculo[$id]),
+                'isrAnual' => $isrAnual, 'isrEjercicio' => $ejercicio, 'aFavor' => $dif > 0 ? $dif : 0.0, 'aCargo' => $dif < 0 ? -$dif : 0.0) + $a;
+            if (!empty($o['soloAplican']) && !$x['aplica']) continue;
+            $lista[] = $x;
+            $tot['empleados']++;
+            foreach (array('percepciones', 'exento', 'gravable', 'retenido', 'pagadoMicrosip') as $k) $tot[$k] += $x[$k];
+            if ($x['aplica']) {
+                $tot['aplican']++;
+                foreach (array('isrAnual', 'subsidio', 'isrEjercicio', 'aFavor', 'aCargo') as $k) $tot[$k] += $x[$k];
+                if ($x['aFavor'] > 0) $tot['conFavor']++;
+                if ($x['aCargo'] > 0) $tot['conCargo']++;
+            }
+        }
+        foreach ($tot as $k => $v) if (is_float($v)) $tot[$k] = round($v, 2);
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($lista, function ($a, $b) use ($ord) {
+            if ($ord === 'nombre') return strcmp($a['nombre'], $b['nombre']);
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            return strnatcmp($a['numero'], $b['numero']);
+        });
+        return array('nomina' => array('id' => 0, 'pago' => $al, 'del' => $del, 'al' => $al, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'empleados' => $lista, 'totales' => $tot,
+            'isrAnual' => array('anio' => $anio, 'tarifa' => self::t($tabla[0]['NOMBRE']), 'tarifaAnio' => (int) $tabla[0]['ANO'], 'calculo' => $calculo,
+                'soloAplican' => !empty($o['soloAplican'])));
+    }
+
     /** Tipos de incidencia de Microsip (INCIDENCIAS.TIPO); 'P' = cambio de registro patronal (NUEVO_REG_PATRONAL_ID). */
     public static $tiposIncidencia = array('I' => 'Ingreso', 'R' => 'Reingreso', 'B' => 'Baja', 'S' => 'Cambio de salario', 'P' => 'Cambio de registro patronal');
     /** Causas de baja (catálogo del IMSS, el que usa Microsip para los avisos afiliatorios). */
