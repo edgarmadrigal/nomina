@@ -18,6 +18,7 @@
  *   periodicos = Relaciones de conceptos periódicos: empleados por concepto con cuota, vigencia y último importe (NominaReportesModel::conceptosPeriodicos)
  *   relperiodo = Relaciones de nómina (otros): por concepto, lo pagado a cada empleado en un período de fechas de pago (NominaReportesModel::relacionesPeriodo)
  *   simsueldos = Simulación de cambio de sueldos: nuevo salario diario, por hora e integrado con un aumento (NominaReportesModel::simulacionSueldos)
+ *   ctrvenc    = Contratos LFT vencidos (último contrato de cada empleado) / ctremp = Contratos LFT de los empleados (NominaReportesModel::contratosLft)
  *   cfdicancel = CFDI cancelados de pagos de nómina, por fecha de cancelación (NominaReportesModel::cfdiCancelados)
  */
 $m = function ($v) { return $v === null || $v === '' ? '' : number_format((float) $v, 2); };
@@ -26,7 +27,7 @@ $fe = function ($v) { return $v ? date('d/m/Y', strtotime($v)) : ''; };
 $h = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); };
 $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
 $formas = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
-$titulos = array('relperiodo' => 'Relaciones de nómina', 'simsueldos' => 'Simulación de cambio de sueldos', 'moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
+$titulos = array('ctrvenc' => 'Contratos LFT vencidos', 'ctremp' => 'Contratos LFT de los empleados', 'relperiodo' => 'Relaciones de nómina', 'simsueldos' => 'Simulación de cambio de sueldos', 'moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
     'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina', 'ptudet' => 'Determinación del reparto de utilidades', 'vacaciones' => 'Períodos vacacionales', 'riesgos' => 'Declaración anual de riesgos de trabajo', 'isranual' => 'Impuesto anual de los empleados', 'periodicos' => 'Relaciones de conceptos periódicos');
 $porPeriodo = isset($periodo);
 $o = $opciones; $n = $nomina; $titulo = $titulos[$reporte];
@@ -83,11 +84,12 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
             <?php } elseif ($reporte === 'periodicos') { ?><div>Empleados <?php echo $periodicos['estatus'] === 'A' ? 'activos' : ($periodicos['estatus'] === 'AI' ? 'activos e inactivos' : 'activos, inactivos y bajas'); ?><?php echo $periodicos['suspendidos'] ? ', incluye suspendidos' : ', sin suspendidos'; ?><?php echo $periodicos['vencidos'] ? ' y vigencias terminadas' : ''; ?> — al <?php echo date('d/m/Y'); ?></div>
             <?php } elseif ($reporte === 'simsueldos') { $SI = $simulacion; ?><div>Empleados <?php echo $SI['estatus'] === 'AI' ? 'activos e inactivos' : 'activos'; ?> — aumento: <b><?php echo $SI['tipo'] === 'P' ? number_format($SI['valor'], 2) . ' %' : ($SI['tipo'] === 'I' ? '$' . number_format($SI['valor'], 2) . ' diarios' : 'llevar al salario mínimo'); ?></b><?php echo $SI['minimo'] > 0 ? ' — salario mínimo garantizado $' . number_format($SI['minimo'], 2) : ''; ?><?php echo $SI['tope'] > 0 ? ' — solo a quien gana hasta $' . number_format($SI['tope'], 2) : ''; ?><?php echo array('c' => '', 'p' => ' — redondeo al peso', 's' => ' — redondeo al peso superior')[$SI['redondeo']]; ?></div>
             <?php } elseif ($reporte === 'vacaciones') { ?><div>Al <?php echo $fe($vacaciones['corte']); ?> — <?php echo $vacaciones['periodos'] > 0 ? ($vacaciones['periodos'] == 1 ? 'el último período' : 'los ' . (int) $vacaciones['periodos'] . ' últimos períodos') : 'todos los períodos'; ?></div>
+            <?php } elseif ($reporte === 'ctrvenc' || $reporte === 'ctremp') { $CL = $contratosLft; ?><div><?php echo $CL['vencidos'] ? 'Vencidos al ' . $fe($CL['corte']) . ($CL['dias'] ? ' y los que vencen en los próximos ' . (int) $CL['dias'] . ' días' : '') : 'Estado al ' . $fe($CL['corte']); ?> — empleados <?php echo $CL['estatus'] === 'A' ? 'activos' : ($CL['estatus'] === 'AI' ? 'activos e inactivos' : 'activos, inactivos y bajas'); ?></div>
             <?php } elseif ($reporte === 'ptu') { ?><div>Ejercicio de pago <?php echo (int) $ejercicio; ?> (nóminas de reparto de utilidades)</div>
             <?php } else { ?><div>Nómina <?php echo $h(isset($tipos[$n['tipo']]) ? $tipos[$n['tipo']] : $n['tipo']); ?> <?php echo $h($n['frecuencia']); ?>
                 <?php if ($n['del']) { ?>del <?php echo $fe($n['del']); ?> al <?php echo $fe($n['al']); ?><?php } ?></div><?php } ?>
             <?php if ($grupoTexto) { ?><div><?php echo $h($grupoTexto); ?></div><?php } ?></div>
-        <div style="text-align:right"><?php if (!$porPeriodo && !in_array($reporte, array('ptu', 'vacaciones', 'riesgos', 'isranual', 'periodicos', 'simsueldos'), true)) { ?>Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br><?php } ?>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
+        <div style="text-align:right"><?php if (!$porPeriodo && !in_array($reporte, array('ptu', 'vacaciones', 'riesgos', 'isranual', 'periodicos', 'simsueldos', 'ctrvenc', 'ctremp'), true)) { ?>Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br><?php } ?>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
     </div>
 
 <?php /* =================== DESGLOSE DE MONEDA =================== */ if ($reporte === 'moneda') {
@@ -843,6 +845,45 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
         El salario por hora guarda la proporción que tiene hoy. Costo mensual = aumento diario × 30.4 días; anual × 365 (solo salario, sin cuotas IMSS, INFONAVIT ni impuesto estatal).
         <?php echo $SI['minimoVigente'] ? 'Salario mínimo vigente en Microsip: $' . number_format($SI['minimoVigente']['sd'], 2) . ' desde ' . $fe($SI['minimoVigente']['fecha']) . '.' : ''; ?>
         El % de integración es el actual; si el empleado cumple años de antigüedad, Microsip lo recalcula al actualizar los porcentajes de integración.</div>
+<?php } ?>
+<?php /* =================== CONTRATOS LFT (vencidos / de los empleados) =================== */ if ($reporte === 'ctrvenc' || $reporte === 'ctremp') {
+    $CL = $contratosLft; $CT = $contratos; $venc = $CL['vencidos'];
+    $estTxt = array('B' => 'Baja', 'I' => 'Inactivo');
+    $colEst = array('Vencido' => '#a00', 'Por vencer' => '#b36b00', 'Por iniciar' => '#555');
+    $gruposCt = array();
+    foreach ($CT as $c) $gruposCt[$porDepto ? (string) $c['departamento'] : ''][] = $c;
+    if (!$CT) { ?><div class="nota" style="color:#a00"><?php echo $venc ? 'No hay contratos vencidos ni por vencer' : 'Ningún empleado tiene contratos LFT capturados'; ?><?php echo $grupoTexto ? ' en ' . $h($grupoTexto) : ''; ?>.</div><?php }
+    if ($CT && !$o['soloTotales']) { $primero = true;
+        foreach ($gruposCt as $g => $lista) {
+            if ($porDepto) { ?><div class="grupo<?php echo !$primero && $o['paginaNueva'] ? ' salto' : ''; ?>">Departamento: <?php echo $h($g !== '' ? $g : '(sin departamento)'); ?></div><?php } ?>
+    <table class="chica">
+        <thead><tr><th style="width:55px">Número</th><th>Nombre</th><?php if (!$porDepto) { ?><th>Departamento</th><?php } ?><th>Puesto</th><th>Ingreso</th><th>Tipo de contrato</th>
+            <th>Inicio</th><th>Fin</th><th class="n">Días</th><th class="n"><?php echo $venc ? 'Días vencido / por vencer' : 'Días restantes'; ?></th><th>Estado</th></tr></thead>
+        <?php $ant = null; foreach ($lista as $c) { $mismo = !$venc && $ant === $c['numero']; $ant = $c['numero'];
+            $rest = $c['restantes']; ?>
+        <tr<?php echo $c['estatus'] !== 'A' ? ' style="color:#888"' : ''; ?>><td><?php echo $mismo ? '' : $h($c['numero']); ?></td>
+            <td><?php echo $mismo ? '' : $h($c['nombre']) . (isset($estTxt[$c['estatus']]) ? ' (' . $estTxt[$c['estatus']] . ')' : ''); ?></td>
+            <?php if (!$porDepto) { ?><td><?php echo $mismo ? '' : $h($c['departamento']); ?></td><?php } ?><td><?php echo $mismo ? '' : $h($c['puesto']); ?></td>
+            <td><?php echo $mismo ? '' : $fe($c['ingreso']); ?></td><td><?php echo $h($c['tipo']); ?></td><td><?php echo $fe($c['inicio']); ?></td><td><?php echo $c['determinado'] ? $fe($c['fin']) : ''; ?></td>
+            <td class="n"><?php echo $c['duracion'] === null ? '' : (int) $c['duracion']; ?></td>
+            <td class="n"><?php echo $rest === null || $c['estado'] === 'Por iniciar' ? '' : ($rest < 0 ? 'vencido hace ' . (-$rest) : ($venc ? 'en ' . $rest : $rest)); ?></td>
+            <td<?php echo isset($colEst[$c['estado']]) ? ' style="color:' . $colEst[$c['estado']] . ';font-weight:bold"' : ''; ?>><?php echo $h($c['estado']); ?></td></tr>
+        <?php } ?>
+        <tr class="tot"><td></td><td colspan="<?php echo $porDepto ? 9 : 10; ?>"><?php echo count($lista); ?> contrato(s)<?php echo $porDepto ? ' del departamento' : ''; ?></td></tr>
+    </table>
+    <?php $primero = false; } }
+    if ($CT) { ?>
+    <div class="sec<?php echo !$o['soloTotales'] && $o['paginaNueva'] ? ' salto' : ''; ?>">Resumen por tipo de contrato</div>
+    <table class="chica" style="width:auto">
+        <thead><tr><th>Tipo de contrato</th><th>Estado</th><th class="n">Contratos</th></tr></thead>
+        <?php $tt = 0; foreach ($CL['resumen'] as $r) { $tt += $r['n']; ?><tr><td><?php echo $h($r['tipo']); ?></td><td><?php echo $h($r['estado']); ?></td><td class="n"><?php echo (int) $r['n']; ?></td></tr><?php } ?>
+        <tr class="tot"><td colspan="2">Total (<?php echo (int) $CL['empleados']; ?> empleados)</td><td class="n"><?php echo $tt; ?></td></tr>
+    </table>
+    <?php } ?>
+    <div class="nota">Contratos capturados en Microsip en el expediente del empleado (botón Contrato LFT). <?php echo $venc
+        ? 'Solo se toma el último contrato de cada empleado y solo los de tiempo determinado (obra, temporada, prueba, capacitación inicial, tiempo determinado): si ya tiene un contrato más reciente, el anterior no aparece como vencido.'
+        : 'Se listan todos los contratos de cada empleado, del más antiguo al más reciente; los de tiempo indeterminado no tienen fecha de fin.'; ?>
+        Días = duración del contrato contando el día de inicio y el de fin; los días restantes se cuentan a partir del <?php echo $fe($CL['corte']); ?>.</div>
 <?php } ?>
 </div>
 </body></html>

@@ -627,6 +627,58 @@ class NominaReportesModel extends CI_Model {
     }
 
     /**
+     * Contratos LFT (Microsip): CONTRATOS_LFT (tipo, inicio y fin) × TIPOS_CONTRATOS_LFT (ES_TIEMPO_DETERM).
+     * $vencidos = true → "Contratos LFT vencidos": solo el último contrato de cada empleado, de tiempo determinado, que terminó antes de la
+     * fecha de corte o termina en los próximos $o['dias'] días. false → "Contratos LFT de los empleados": todos los contratos.
+     * $o: corte (Y-m-d), dias, estatus (A | AI | T), grupo/valor, orden.
+     */
+    public function contratosLft($empresa, $vencidos, array $o)
+    {
+        $corte = !empty($o['corte']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $o['corte']) ? $o['corte'] : date('Y-m-d');
+        $dias = $vencidos ? max(0, min(365, (int) (isset($o['dias']) ? $o['dias'] : 0))) : 0;
+        $lim = date('Y-m-d', strtotime("$corte +$dias day"));
+        $w = str_replace('p.', 'e.', self::filtroGrupo($o));
+        $est = isset($o['estatus']) ? $o['estatus'] : 'A';
+        if ($est === 'A') $w .= " AND e.ESTATUS = 'A'"; elseif ($est === 'AI') $w .= " AND e.ESTATUS IN ('A', 'I')";
+        if ($vencidos) $w .= " AND t.ES_TIEMPO_DETERM = 'S' AND c.FECHA_FIN IS NOT NULL AND c.FECHA_FIN <= '$lim'" .
+            " AND NOT EXISTS (SELECT 1 FROM CONTRATOS_LFT c2 WHERE c2.EMPLEADO_ID = c.EMPLEADO_ID AND (c2.FECHA_INICIO > c.FECHA_INICIO" .
+            " OR (c2.FECHA_INICIO = c.FECHA_INICIO AND c2.CONTRATO_LFT_ID > c.CONTRATO_LFT_ID)))";
+        $rows = $this->oq($empresa, "SELECT c.CONTRATO_LFT_ID AS ID, TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.ESTATUS AS EST, e.FECHA_INGRESO AS INGRESO, " .
+            "dp.NOMBRE AS DEPTO, pu.NOMBRE AS PUESTO, t.NOMBRE AS TIPO, t.ES_TIEMPO_DETERM AS DET, c.FECHA_INICIO AS INI, c.FECHA_FIN AS FIN " .
+            "FROM CONTRATOS_LFT c JOIN EMPLEADOS e ON e.EMPLEADO_ID = c.EMPLEADO_ID LEFT JOIN TIPOS_CONTRATOS_LFT t ON t.TIPO_CONT_LFT_ID = c.TIPO_CONT_LFT_ID " .
+            "LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID LEFT JOIN PUESTOS_NO pu ON pu.PUESTO_NO_ID = e.PUESTO_NO_ID WHERE 1 = 1$w");
+        $tc = strtotime($corte);
+        $lista = array(); $res = array(); $nEmp = array();
+        foreach ($rows as $r) {
+            $ini = self::f($r['INI']); $fin = self::f($r['FIN']); $det = $r['DET'] !== 'N' && $fin;
+            if (!$det) $estado = 'Indeterminado';
+            elseif ($ini && $ini > $corte) $estado = 'Por iniciar';
+            elseif ($fin < $corte) $estado = 'Vencido';
+            elseif ($fin <= $lim && $vencidos) $estado = 'Por vencer';
+            else $estado = 'Vigente';
+            $x = array('numero' => $r['NUMERO'], 'nombre' => self::t($r['NOMBRE']), 'estatus' => $r['EST'], 'ingreso' => self::f($r['INGRESO']),
+                'departamento' => self::t($r['DEPTO']), 'puesto' => self::t($r['PUESTO']), 'tipo' => self::t($r['TIPO']) ?: '(sin tipo)', 'determinado' => $det,
+                'inicio' => $ini, 'fin' => $fin, 'duracion' => $det && $ini ? (int) round((strtotime($fin) - strtotime($ini)) / 86400) + 1 : null,
+                'restantes' => $det ? (int) round((strtotime($fin) - $tc) / 86400) : null, 'estado' => $estado);
+            $lista[] = $x; $nEmp[$x['numero']] = true;
+            $k = $x['tipo'] . '|' . $estado;
+            if (!isset($res[$k])) $res[$k] = array('tipo' => $x['tipo'], 'estado' => $estado, 'n' => 0);
+            $res[$k]['n']++;
+        }
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($lista, function ($a, $b) use ($ord, $vencidos) {
+            if ($ord === 'departamento') { $k = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($k) return $k; }
+            $k = $ord === 'nombre' ? strcmp($a['nombre'], $b['nombre']) : strnatcmp($a['numero'], $b['numero']);
+            return $k ?: strcmp((string) $a['inicio'], (string) $b['inicio']);
+        });
+        ksort($res);
+        return array('nomina' => array('id' => 0, 'pago' => $corte, 'del' => null, 'al' => null, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'empleados' => array(), 'contratos' => $lista,
+            'contratosLft' => array('vencidos' => (bool) $vencidos, 'corte' => $corte, 'dias' => $dias, 'estatus' => $est,
+                'resumen' => array_values($res), 'empleados' => count($nEmp)));
+    }
+
+    /**
      * Simulación de cambio de sueldos (Microsip): qué pasaría con el salario diario, por hora e integrado de cada empleado con un aumento,
      * sin cambiar nada en Microsip. El integrado se simula como lo calcula Microsip: SD × (1 + PCTJE_INTEG / 100) + la parte variable que ya
      * trae (SALARIO_INTEG actual − SD actual × factor), con tope de 25 UMA (UMA vigente de SALARIOS_MIN, zona U).
