@@ -83,12 +83,12 @@ class PermisoAcceso {
             }
             redirect('home');
         }
-        if (PermisoModel::esAdmin($user)) return true;
+        if ($CI->PermisoModel->puedeNomina($user, $CI->router->class)) return true;   // admin o la tiene asignada
 
         $CI->output->set_status_header(403);
         if ($CI->router->method !== 'index' || $CI->input->is_ajax_request()) {
             $CI->output->set_content_type('application/json')
-                ->set_output(json_encode(array('exito' => false, 'mensaje' => 'Solo el administrador puede usar la nómina.')));
+                ->set_output(json_encode(array('exito' => false, 'mensaje' => 'No tienes permiso para esta pantalla de Nómina.')));
             $CI->output->_display();
             exit;
         }
@@ -96,7 +96,7 @@ class PermisoAcceso {
         $CI->output->append_output(
             '<div class="page-wrapper"><div class="container-fluid"><div class="row"><div class="col-12">'
           . '<div class="alert alert-danger mt-4" style="font-size:16px;"><i class="fa fa-lock"></i> <b>Acceso denegado.</b> '
-          . 'Esta sección es solo para el administrador.</div><a href="home" class="btn btn-info"><i class="fa fa-home"></i> Ir al inicio</a>'
+          . 'No tienes permiso para esta pantalla de Nómina.</div><a href="home" class="btn btn-info"><i class="fa fa-home"></i> Ir al inicio</a>'
           . '</div></div></div></div>'
         );
         $CI->load->view('footer', array('user' => $user));

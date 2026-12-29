@@ -411,15 +411,19 @@ ModuloChecada = {
         t.column(7).visible($('#cbColPuesto').is(':checked'), false);
         t.columns.adjust().draw(false);
     }
-    // Número de semana ISO (lunes a domingo) de una fecha YYYY-MM-DD, como "Semana 43: 19 oct – 25 oct"
+    // Número de semana de una fecha YYYY-MM-DD con la numeración del sistema (la de los SP y helpers/semana_helper.php):
+    // lunes a domingo, semana 1 = la que contiene el 1 de enero; la que cruza de año es la 1 del año nuevo.
+    // AJUSTE 2026-12-29: antes era ISO (28-dic-2026 salía 53 y en 2027 todas salían una menos).
     , fnSemanaISO: function (f) {
         var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(f || '');
         if (!m) return '';
         var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-        var dia = d.getUTCDay() || 7;
-        d.setUTCDate(d.getUTCDate() + 4 - dia);
-        var inicioAnio = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-        return Math.ceil(((d - inicioAnio) / 86400000 + 1) / 7);
+        var lunes = new Date(d); lunes.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+        var domingo = new Date(lunes); domingo.setUTCDate(lunes.getUTCDate() + 6);
+        var y = domingo.getUTCFullYear();                       // si cruza de año, es del año nuevo
+        var ene1 = new Date(Date.UTC(y, 0, 1));
+        var lunes1 = new Date(ene1); lunes1.setUTCDate(ene1.getUTCDate() - ((ene1.getUTCDay() + 6) % 7));
+        return Math.round((lunes - lunes1) / 86400000 / 7) + 1;
     }
     , fnPrepararColumnas: function () {
         var guardado = {};

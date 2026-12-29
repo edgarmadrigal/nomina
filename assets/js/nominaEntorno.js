@@ -117,6 +117,7 @@ $(function () {
     /* ---------- acciones ---------- */
     function abrir() {
         if (sel < 0) return;
+        if (actual === 'empleados') { abrirEmpleado(); return; }   // ventana como la de Microsip
         var c = MS_CARPETAS[actual], f = vista[sel], h = '<table class="w-100">';
         $.each(c.columnas, function (k, col) { h += '<tr><td>' + esc(col[0]) + '</td><td><b>' + esc(formato(f[k], col[1])) + '</b></td></tr>'; });
         $.each(f, function (k, v) { if (!c.columnas[k] && k !== 'ID' && v !== null && v !== '') h += '<tr><td>' + esc(k) + '</td><td>' + esc(v) + '</td></tr>'; });
@@ -124,6 +125,116 @@ $(function () {
         $('#msElemento .modal-body').html(h + '</table>');
         $('#msElemento').modal('show');
     }
+    /* ---------- ventana "Empleado" como Microsip (solo consulta) ---------- */
+    var mseDatos = null, mseTab = 'general';
+    var MSE_MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    function mseFecha(v) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || ''); return m ? m[3] + '/' + MSE_MES[+m[2] - 1] + './' + m[1] : ''; }
+    function mseNum(v, d) { return (+v || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+    function mseV(v, cls, ancho) { return '<div class="mse-v ' + (cls || '') + '"' + (ancho ? ' style="width:' + ancho + 'px;flex:none"' : '') + ' title="' + esc(v || '') + '">' + esc(v || '') + '</div>'; }
+    function mseFila(et, v, cls, ancho, extra) { return '<div class="mse-fila"><div class="mse-et' + (/dis/.test(cls || '') ? ' dis' : '') + '">' + et + '</div>' + mseV(v, cls, ancho) + (extra || '') + '</div>'; }
+    function mseChk(txt, si) { return '<span class="mse-chk' + (si ? ' si' : '') + '">' + txt + '</span>'; }
+    function mseTabla(cab, filas, vacio) {
+        if (!filas.length) return '<div class="mse-vacio">' + vacio + '</div>';
+        return '<table class="mse-t"><thead><tr>' + cab.map(function (c) { return '<th' + (c[1] ? ' class="n"' : '') + '>' + c[0] + '</th>'; }).join('') + '</tr></thead><tbody>'
+            + filas.join('') + '</tbody></table>';
+    }
+    function msePintar() {
+        var e = mseDatos, g = e.general, s = e.salario, p = e.personales, h = '';
+        $('#mseTabs div').removeClass('act').filter('[data-t="' + mseTab + '"]').addClass('act');
+        if (mseTab === 'general') {
+            var claves = g.claves.map(function (c) { return '<tr><td>' + esc(c.clave) + '</td><td>' + esc(c.rol) + '</td></tr>'; });
+            h = '<div style="display:flex;gap:14px"><div style="flex:1;min-width:0">'
+                + '<div class="mse-fila"><div class="mse-btn">Nombre</div>' + mseV(g.nombre) + '</div>'
+                + mseFila('<u>T</u>ipo:', g.tipo, 'combo', 210, '<div style="margin-left:auto">Número:</div>' + mseV(g.numero, 'n dis', 70))
+                + mseFila('<u>P</u>uesto:', g.puesto, 'combo', 210) + mseFila('<u>D</u>epartamento:', g.departamento, 'combo', 210)
+                + mseFila('Jefe inmediato:', g.jefe, 'combo' + (g.jefe ? '' : ' dis'), 210)
+                + '<div class="mse-fila">' + mseChk('Es jefe', g.esJefe) + '</div>'
+                + mseFila('<u>F</u>recuencia:', g.frecuencia, 'combo', 210)
+                + mseFila('<u>R</u>egistro patronal:', g.registro, 'combo', 210, '<div style="margin-left:8px">' + esc(g.registroLugar) + (g.registroLugar ? '.' : '') + '</div>')
+                + '<div class="mse-fila"><div class="mse-btn" style="width:98px">Forma de pago</div>' + mseV(g.formaPago, '', 210) + '</div>'
+                + '</div><div style="width:150px;flex:none;display:flex;justify-content:center;padding-top:2px"><div class="mse-foto" id="mseFoto">(Fotografía)</div></div></div>'
+                + '<div class="mse-hr"></div>'
+                + '<div style="display:flex;gap:14px"><div style="flex:1">'
+                + mseFila('<u>C</u>ontrato:', g.contrato, 'combo', 210)
+                + mseFila('Período:', mseNum(g.periodoDias, 2), 'n dis', 70, '<span style="color:#9a9a9a">días</span>')
+                + mseFila('Horario:', g.horario, 'dis', 210)
+                + '</div><div style="width:270px;flex:none">' + mseTabla([['Claves del empleado'], ['Rol']], claves, 'Sin claves') + '</div></div>'
+                + '<div class="mse-hr"></div>'
+                + '<div style="display:flex;gap:14px"><div style="flex:1">'
+                + mseFila('T<u>u</u>rno:', g.turno, 'combo', 210) + mseFila('Turno laboral:', g.turnoLaboral, 'combo' + (g.turnoLaboral ? '' : ' dis'), 210)
+                + mseFila('<u>J</u>ornada:', mseNum(g.jornada, 2), 'n', 70, '<span>horas</span>')
+                + '<div class="mse-fila"><div class="mse-btn" style="width:98px">Contrato LFT</div>' + mseV('', '', 210) + '</div>'
+                + '</div><div style="width:270px;flex:none">'
+                + mseFila('E<u>s</u>tatus:', g.estatus, 'combo') + mseFila('Fecha de ingreso:', mseFecha(g.ingreso), 'combo') + '</div></div>'
+                + '<div class="mse-caja"><div class="mse-cap">Información fiscal</div>'
+                + mseFila('<u>R</u>égimen:', g.regimenSat, 'combo', 350)
+                + mseFila('C<u>o</u>ntrato:', g.contratoSat, 'combo', 210)
+                + mseFila('<u>J</u>ornada:', g.jornadaSat, 'combo', 210, '<div style="margin-left:auto">' + mseChk('Sindicalizado', g.sindicalizado) + '</div>')
+                + mseFila('<u>I</u>ngreso:', g.ingresoSat, 'combo', 350) + '</div>';
+        } else if (mseTab === 'salario') {
+            h = mseFila('Tipo de salario:', s.tipoSalario, 'combo', 160) + mseFila('Zona del salario mínimo:', s.zona, 'combo', 60)
+                + mseFila('Tabla de antigüedades:', s.tablaAntig, 'combo', 260) + '<div class="mse-hr"></div>'
+                + mseFila('Salario diario:', mseNum(s.sd, 2), 'n', 110) + mseFila('Salario por hora:', mseNum(s.sh, 2), 'n', 110)
+                + mseFila('% de integración:', mseNum(s.pctInteg, 4), 'n', 110, '<span>%</span>') + mseFila('Salario integrado:', mseNum(s.sdi, 2), 'n', 110)
+                + '<div class="mse-hr"></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 20px">'
+                + mseChk('Participa en el reparto de utilidades', s.ptu) + mseChk('Cotiza al IMSS', s.imss)
+                + mseChk('Aplica subsidio para el empleo', s.cas) + mseChk('Calcula el impuesto anual', s.calcIsrAnual)
+                + mseChk('Pensionado', s.pensionado) + mseChk('Deshabilitar impuestos', s.deshabImptos)
+                + mseChk('Director, administrador o gerente general', s.directivo) + mseChk('Presenta declaración anual', s.presentaDeclaracion) + '</div>';
+        } else if (mseTab === 'periodicos') {
+            h = mseTabla([['Clave'], ['Concepto'], ['Tipo'], ['Cuota', 1], ['Cuota en'], ['Vigencia'], ['Suspendido']], e.periodicos.map(function (c) {
+                return '<tr' + (c.suspendido ? ' class="gris"' : '') + '><td>' + esc(c.clave) + '</td><td>' + esc(c.concepto) + '</td><td>' + c.naturaleza + '</td><td class="n">'
+                    + mseNum(c.cuota, c.simbolo === '$' ? 2 : 4) + '</td><td>' + esc(c.simbolo) + '</td><td>' + (c.vigencia ? mseFecha(c.vigencia[0]) + ' – ' + mseFecha(c.vigencia[1]) : 'Indefinida')
+                    + '</td><td>' + (c.suspendido ? 'Sí' : '') + '</td></tr>';
+            }), 'El empleado no tiene conceptos periódicos.');
+        } else if (mseTab === 'personales') {
+            h = mseFila('Calle y número:', p.direccion) + '<div style="display:flex;gap:14px"><div style="flex:1">' + mseFila('Colonia:', p.colonia) + mseFila('Población:', p.poblacion)
+                + mseFila('Ciudad:', p.ciudad) + '</div><div style="width:240px">' + mseFila('Código postal:', p.cp) + mseFila('Referencia:', p.referencia) + '</div></div>'
+                + '<div style="display:flex;gap:14px"><div style="flex:1">' + mseFila('Teléfono 1:', p.telefono1) + mseFila('Teléfono 2:', p.telefono2) + '</div><div style="flex:1">'
+                + mseFila('Correo:', p.email) + '</div></div><div class="mse-hr"></div>'
+                + '<div style="display:flex;gap:14px"><div style="flex:1">' + mseFila('Sexo:', p.sexo, 'combo') + mseFila('Fecha de nacimiento:', mseFecha(p.nacimiento), 'combo')
+                + mseFila('Lugar de nacimiento:', p.lugarNacimiento) + mseFila('Estado civil:', p.estadoCivil, 'combo') + mseFila('Número de hijos:', p.hijos === null ? '' : String(p.hijos), 'n', 60)
+                + '</div><div style="flex:1">' + mseFila('R.F.C.:', p.rfc) + mseFila('C.U.R.P.:', p.curp) + mseFila('Núm. IMSS:', p.nss) + mseFila('Unidad médica:', p.unidadMedica)
+                + '</div></div><div class="mse-hr"></div>' + mseFila('Nombre del padre:', p.padre) + mseFila('Nombre de la madre:', p.madre);
+        } else if (mseTab === 'particulares') {
+            h = e.particulares.length ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 20px">' + e.particulares.map(function (x) { return mseFila(esc(x.campo) + ':', x.valor); }).join('') + '</div>'
+                : '<div class="mse-vacio">La empresa no tiene datos particulares para el empleado.</div>';
+        } else {
+            h = mseTabla([['Fecha'], ['Tipo'], ['Salario diario', 1], ['Salario integrado', 1], ['% integración', 1], ['Registro patronal'], ['Causa de baja']], e.historial.map(function (x) {
+                return '<tr><td>' + mseFecha(x.fecha) + '</td><td>' + esc(x.tipo) + '</td><td class="n">' + mseNum(x.sd, 2) + '</td><td class="n">' + mseNum(x.sdi, 2) + '</td><td class="n">'
+                    + mseNum(x.pctInteg, 4) + '</td><td>' + esc(x.registro) + '</td><td>' + esc(x.causa) + '</td></tr>';
+            }), 'Sin movimientos afiliatorios.');
+        }
+        $('#mseCuerpo').html(h);
+        if (mseTab === 'general') {
+            var img = new Image();
+            img.onload = function () { $('#mseFoto').empty().append(img); };
+            img.src = 'NominaEntorno/foto?empresa=' + encodeURIComponent($('#msEmpresa').val()) + '&id=' + encodeURIComponent(e.id);
+        }
+    }
+    function abrirEmpleado() {
+        var f = vista[sel];
+        if (!f || !f.ID) return;
+        bloquear('Leyendo el empleado de Microsip…');
+        $.ajax({ url: 'NominaEntorno/empleado', type: 'POST', dataType: 'json', data: { empresa: $('#msEmpresa').val(), id: f.ID }, timeout: 60000 })
+            .done(function (r) {
+                desbloquear();
+                if (!r.exito) { aviso('Empleado', r.mensaje, 'error'); return; }
+                mseDatos = r.empleado;
+                $('#mseTitulo').text('Empleado — ' + r.empleado.numero + ' ' + r.empleado.nombre);
+                var a = r.empleado.auditoria;
+                $('#mseAudit').text('Solo consulta: se edita en Microsip. ' + (a.modifico ? 'Última modificación: ' + a.modifico + ' ' + String(a.modificado || '').substr(0, 16) : ''));
+                $('#mseAnt').prop('disabled', sel <= 0); $('#mseSig').prop('disabled', sel >= vista.length - 1);
+                msePintar();
+                if (!$('#msEmpleado').hasClass('show')) $('#msEmpleado').modal('show');
+            })
+            .fail(function (x, s) { desbloquear(); aviso('Empleado', 'Error ' + (x.status || s), 'error'); });
+    }
+    $('#mseTabs').on('click', 'div', function () { mseTab = $(this).data('t'); if (mseDatos) msePintar(); });
+    $('#mseAnt').on('click', function () { if (sel > 0) { sel--; marcar(); abrirEmpleado(); } });
+    $('#mseSig').on('click', function () { if (sel < vista.length - 1) { sel++; marcar(); abrirEmpleado(); } });
+    $('#msEmpleado').on('hidden.bs.modal', function () { mseTab = 'general'; });
+
     function exportar() {
         var c = MS_CARPETAS[actual], cols = Object.keys(c.columnas);
         var lineas = [cols.map(function (k) { return '"' + c.columnas[k][0] + '"'; }).join(',')];
@@ -163,9 +274,9 @@ $(function () {
     /* ---------- reportes (Datos para la impresión) ---------- */
     var repOpc = {}, REPORTES = { listado: 'Listado de la nómina', tabular: 'Listado de la nómina tabular', moneda: 'Desglose de moneda',
         pagos: 'Relación de pagos de nómina', relaciones: 'Relaciones de la nómina', aguinaldo: 'Determinación de los días de aguinaldo',
-        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados', incidencias: 'Incidencias', ptu: 'PTU del ejercicio', empleados: 'Empleados', cfdicancel: 'CFDI cancelados de pagos de nómina', ptudet: 'Determinación del reparto de utilidades', vacaciones: 'Períodos vacacionales', riesgos: 'Declaración anual de riesgos de trabajo', isranual: 'Impuesto anual de los empleados', periodicos: 'Relaciones de conceptos periódicos', simsueldos: 'Simulación de cambio de sueldos' };
+        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados', incidencias: 'Incidencias', ptu: 'PTU del ejercicio', empleados: 'Empleados', cfdicancel: 'CFDI cancelados de pagos de nómina', ptudet: 'Determinación del reparto de utilidades', vacaciones: 'Períodos vacacionales', riesgos: 'Declaración anual de riesgos de trabajo', isranual: 'Impuesto anual de los empleados', periodicos: 'Relaciones de conceptos periódicos', simsueldos: 'Simulación de cambio de sueldos', relperiodo: 'Relaciones de nómina' };
     var POR_EJERCICIO = { ptu: 'R' };   // por año de pago de las nóminas de ese tipo (como Microsip)
-    var POR_PERIODO = { impuestos: 1, subsidio: 1, auxiliares: 1, ahorro: 1, incidencias: 1, cfdicancel: 1 };   // por rango de fechas (de pago o de la incidencia), no por una nómina
+    var POR_PERIODO = { impuestos: 1, subsidio: 1, auxiliares: 1, ahorro: 1, incidencias: 1, cfdicancel: 1, relperiodo: 1 };   // por rango de fechas (de pago o de la incidencia), no por una nómina
     var CUALQUIER_ANIO = { incidencias: 1, cfdicancel: 1 };   // período que puede abarcar varios años
     var SIN_NOMINA = { empleados: 1, vacaciones: 1, riesgos: 1, isranual: 1, periodicos: 1, simsueldos: 1 };   // del catálogo de empleados, no de una nómina
     var EXCEL = { tabular: 1, empleados: 1 };   // se descargan como Excel
@@ -217,7 +328,7 @@ $(function () {
             $('#msRepOpciones').toggleClass('ms-oculto', tab);
             $('#msRepOrden option[value="cuenta"]').prop('disabled', clave !== 'pagos').toggle(clave === 'pagos');
             if (clave !== 'pagos' && $('#msRepOrden').val() === 'cuenta') $('#msRepOrden').val('numero');
-            $('#msRepPagNueva').text(clave === 'relaciones' || clave === 'periodicos' ? 'Página nueva por concepto' : (clave === 'listado' ? 'Página nueva' : (clave === 'auxiliares' ? 'Página nueva por empleado' : 'Página nueva por grupo')));
+            $('#msRepPagNueva').text(clave === 'relaciones' || clave === 'periodicos' || clave === 'relperiodo' ? 'Página nueva por concepto' : (clave === 'listado' ? 'Página nueva' : (clave === 'auxiliares' ? 'Página nueva por empleado' : 'Página nueva por grupo')));
             $('#msRepConcepto').html((o.conceptos || []).map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.nombre) + '</option>'; }).join(''));
             $('#msRepVer').html(EXCEL[clave] ? '<i class="fa fa-file-excel-o"></i> Generar Excel' : '<i class="fa fa-eye"></i> Vista previa');
             if (clave === 'vacaciones' && !$('#msRepCorte').val()) $('#msRepCorte').val(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().substr(0, 10));

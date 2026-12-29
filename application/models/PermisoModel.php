@@ -12,13 +12,25 @@ class PermisoModel extends CI_Model {
     // Orden en que se pintan las secciones del menú
     public static $secciones = array('General', 'Catalogos', 'Reportes', 'Importar/Exportar', 'Nomina');
 
-    // Sección "Nómina" (cálculo de nómina completa): solo la ve y la usa el administrador (idPerfil = 1),
-    // no se asigna desde Usuarios. El hook PermisoAcceso bloquea a los demás también por liga y AJAX.
+    // Sección "Nómina" (cálculo de nómina completa): la ve y la usa el administrador (idPerfil = 1) y, desde
+    // 2026-12-29, quien tenga asignada esa pantalla en Usuarios (solo esa pantalla y solo sus empresas).
+    // El hook PermisoAcceso bloquea a los demás también por liga y AJAX.
     const SECCION_SOLO_ADMIN = 'Nomina';
     public static $controladoresSoloAdmin = array('nominacalculo', 'nominacatalogos', 'nominaentorno');
 
     public static function esAdmin($user){
         return $user && isset($user->idPerfil) && (int) $user->idPerfil === 1;
+    }
+
+    /** Puede entrar a esa pantalla de la sección Nómina: administrador, o la tiene asignada en sus permisos. */
+    public function puedeNomina($user, $controlador){
+        if (self::esAdmin($user)) return true;
+        if (!$user || !isset($user->id) || self::esInvitado($user)) return false;
+        $r = $this->db->query(
+            "SELECT COUNT(*) AS n FROM dbo.UsuarioPermiso p JOIN dbo.MenuOpcion o ON o.id = p.idOpcion
+             WHERE p.idUsuario = ? AND o.activo = 1 AND o.seccion = ? AND LOWER(o.url) = ?",
+            array((int) $user->id, self::SECCION_SOLO_ADMIN, strtolower($controlador)))->row_array();
+        return $r && (int) $r['n'] > 0;
     }
 
     const EMPRESA_EVENTUALES = 25;
@@ -47,12 +59,12 @@ class PermisoModel extends CI_Model {
         $sql = "SELECT o.seccion, o.nombre, o.url, o.icono
                 FROM dbo.MenuOpcion o
                 WHERE o.activo = 1
-                  AND ((o.seccion <> ? AND EXISTS (SELECT 1 FROM dbo.UsuarioPermiso p WHERE p.idOpcion = o.id AND p.idUsuario = ?))
+                  AND ((? = ? AND EXISTS (SELECT 1 FROM dbo.UsuarioPermiso p WHERE p.idOpcion = o.id AND p.idUsuario = ?))
                        OR (o.url = 'usuarios' AND ? = 1)
                        OR (o.seccion = ? AND ? = 1))
                 ORDER BY o.orden";
         $perfil = isset($user->idPerfil) ? (int) $user->idPerfil : 0;
-        $params = array(self::SECCION_SOLO_ADMIN, $user->id, $perfil, self::SECCION_SOLO_ADMIN, $perfil);
+        $params = array(1, 1, $user->id, $perfil, self::SECCION_SOLO_ADMIN, $perfil);   // Nómina también por permiso (2026-12-29)
         foreach ($this->db->query($sql, $params)->result_array() as $o) {
             $porSeccion[$o['seccion']][] = $o;
         }
@@ -60,8 +72,8 @@ class PermisoModel extends CI_Model {
     }
 
     public function opciones(){
-        // Sin la sección Nómina: no se asigna, es solo del administrador
-        $sql = "SELECT id, seccion, nombre, url FROM dbo.MenuOpcion WHERE activo = 1 AND seccion <> '" . self::SECCION_SOLO_ADMIN . "' ORDER BY orden";
+        // Incluye la sección Nómina (se puede asignar desde 2026-12-29); si no viniera, al guardar un usuario se le quitaría
+        $sql = "SELECT id, seccion, nombre, url FROM dbo.MenuOpcion WHERE activo = 1 ORDER BY orden";
         return $this->db->query($sql)->result_array();
     }
 

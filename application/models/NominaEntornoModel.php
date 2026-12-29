@@ -2,7 +2,7 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 
 /**
- * Nómina con el mismo entorno que Microsip Nómina (solo administrador).
+ * Nómina con el mismo entorno que Microsip Nómina (administrador o quien tenga la pantalla asignada).
  * Cada carpeta de la barra vertical (Nóminas / Movimientos / Catálogos) se define aquí: consulta de Firebird
  * (OPENQUERY al Microsip de la empresa, solo lectura) y columnas de la vista. Mientras el sistema no
  * reemplace a Microsip, las carpetas muestran lo que hay en Microsip.
@@ -156,5 +156,118 @@ class NominaEntornoModel extends CI_Model {
         $mas = count($filas) > self::MAX_FILAS;
         if ($mas) array_pop($filas);
         return array('filas' => $filas, 'mas' => $mas);
+    }
+    /**
+     * Ficha completa de un empleado, como la ventana "Empleado" de Microsip (General, Salario, Conceptos periódicos,
+     * Datos personales, Datos particulares, Historial). Solo lectura. Los códigos se regresan ya con su texto.
+     */
+    public function empleado($empresaId, $empleadoId)
+    {
+        $id = (int) $empleadoId;
+        $this->load->model('NominaModel');
+        $this->load->model('NominaReportesModel');   // catálogos de incidencias y causas de baja
+        $oq = function ($sql) use ($empresaId) { return $this->NominaModel->openquery($empresaId, $sql); };
+        $r = $oq("SELECT e.*, p.NOMBRE AS X_PUESTO, d.NOMBRE AS X_DEPTO, f.NOMBRE AS X_FRECUENCIA, j.NOMBRE_COMPLETO AS X_JEFE, " .
+            "rp.NUM_REG_PATRONAL AS X_REGPAT, rp.DESCRIPCION AS X_REGPAT_DESC, rc.NOMBRE AS X_REGPAT_CIUDAD, re.NOMBRE_ABREV AS X_REGPAT_EDO, " .
+            "g.NOMBRE AS X_GRUPO_PAGO, t.NOMBRE AS X_TURNO_LAB, ta.NOMBRE AS X_TABLA_ANTIG, c.NOMBRE AS X_CIUDAD, ce.NOMBRE AS X_ESTADO, " .
+            "cn.NOMBRE AS X_CIUDAD_NAC, cne.NOMBRE AS X_ESTADO_NAC " .
+            "FROM EMPLEADOS e LEFT JOIN PUESTOS_NO p ON p.PUESTO_NO_ID = e.PUESTO_NO_ID LEFT JOIN DEPTOS_NO d ON d.DEPTO_NO_ID = e.DEPTO_NO_ID " .
+            "LEFT JOIN FRECUENCIAS_PAGO f ON f.FREPAG_ID = e.FREPAG_ID LEFT JOIN EMPLEADOS j ON j.EMPLEADO_ID = e.JEFE_INMEDIATO_ID " .
+            "LEFT JOIN REG_PATRONALES rp ON rp.REG_PATRONAL_ID = e.REG_PATRONAL_ID LEFT JOIN CIUDADES rc ON rc.CIUDAD_ID = rp.CIUDAD_ID " .
+            "LEFT JOIN ESTADOS re ON re.ESTADO_ID = rc.ESTADO_ID LEFT JOIN GRUPOS_PAGOS_ELECT g ON g.GRUPO_PAGO_ELECT_ID = e.GRUPO_PAGO_ELECT_ID " .
+            "LEFT JOIN TURNOS t ON t.TURNO_ID = e.TURNO_ID LEFT JOIN TABLAS_NO ta ON ta.TABLA_NO_ID = e.TABLA_ANTIG_ID " .
+            "LEFT JOIN CIUDADES c ON c.CIUDAD_ID = e.CIUDAD_ID LEFT JOIN ESTADOS ce ON ce.ESTADO_ID = c.ESTADO_ID " .
+            "LEFT JOIN CIUDADES cn ON cn.CIUDAD_ID = e.CIUDAD_NACIMIENTO_ID LEFT JOIN ESTADOS cne ON cne.ESTADO_ID = cn.ESTADO_ID " .
+            "WHERE e.EMPLEADO_ID = $id");
+        if (!$r) throw new Exception('No se encontró el empleado en Microsip.');
+        $e = array();
+        foreach ($r[0] as $k => $v) $e[$k] = $v instanceof DateTime ? $v->format('Y-m-d') : (is_string($v) ? rtrim($v) : $v);
+        $fecha = function ($v) { return $v ? substr((string) $v, 0, 10) : null; };
+        $de = function ($arr, $v) { $v = (string) $v; return $v === '' ? '' : (isset($arr[$v]) ? $arr[$v] : $v); };
+        $sino = function ($v) { return in_array((string) $v, array('S', '1'), true); };
+
+        $claves = array();
+        foreach ($oq("SELECT ce.CLAVE_EMPLEADO AS CLAVE, r.NOMBRE AS ROL FROM CLAVES_EMPLEADOS ce LEFT JOIN ROLES_CLAVES_EMPLEADOS r ON r.ROL_CLAVE_EMP_ID = ce.ROL_CLAVE_EMP_ID " .
+                     "WHERE ce.EMPLEADO_ID = $id ORDER BY r.ES_PPAL DESC, ce.CLAVE_EMPLEADO") as $c) $claves[] = array('clave' => rtrim($c['CLAVE']), 'rol' => rtrim((string) $c['ROL']));
+        $periodicos = array();
+        foreach ($oq("SELECT TRIM(c.CLAVE) AS CLAVE, c.NOMBRE AS NOMBRE, c.NATURALEZA AS NAT, c.SIMBOLO_CUOTA AS SIMB, ce.CUOTA AS CUOTA, ce.AHORRO_EMPRESA AS AHORRO, " .
+                     "ce.VIGENCIA AS VIG, ce.FECHA_INI_VIGENCIA AS VINI, ce.FECHA_FIN_VIGENCIA AS VFIN, ce.SUSPENDIDO AS SUSP FROM CONCEPTOS_EMP ce " .
+                     "JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = ce.CONCEPTO_NO_ID WHERE ce.EMPLEADO_ID = $id ORDER BY c.NATURALEZA, c.CLAVE") as $c)
+            $periodicos[] = array('clave' => $c['CLAVE'], 'concepto' => rtrim($c['NOMBRE']), 'naturaleza' => $c['NAT'] === 'P' ? 'Percepción' : 'Deducción',
+                'simbolo' => trim((string) $c['SIMB']) ?: '$', 'cuota' => (float) $c['CUOTA'], 'ahorroEmpresa' => (float) $c['AHORRO'],
+                'vigencia' => $c['VIG'] === 'S' ? array($fecha($c['VINI'] instanceof DateTime ? $c['VINI']->format('Y-m-d') : $c['VINI']), $fecha($c['VFIN'] instanceof DateTime ? $c['VFIN']->format('Y-m-d') : $c['VFIN'])) : null,
+                'suspendido' => $c['SUSP'] === 'S');
+        $historial = array();
+        foreach ($oq("SELECT i.FECHA AS F, i.TIPO AS T, i.SALARIO_DIARIO AS SD, i.SALARIO_INTEG AS SDI, i.PCTJE_INTEG AS PCT, i.CAUSA_BAJA AS CAUSA, " .
+                     "rp.NUM_REG_PATRONAL AS RP FROM INCIDENCIAS i LEFT JOIN REG_PATRONALES rp ON rp.REG_PATRONAL_ID = i.REG_PATRONAL_ID " .
+                     "WHERE i.EMPLEADO_ID = $id ORDER BY i.FECHA DESC, i.INCIDENCIA_ID DESC") as $h)
+            $historial[] = array('fecha' => $fecha($h['F'] instanceof DateTime ? $h['F']->format('Y-m-d') : $h['F']),
+                'tipo' => $de(NominaReportesModel::$tiposIncidencia, $h['T']), 'sd' => (float) $h['SD'], 'sdi' => (float) $h['SDI'], 'pctInteg' => (float) $h['PCT'],
+                'causa' => $h['T'] === 'B' ? $de(NominaReportesModel::$causasBaja, $h['CAUSA']) : '', 'registro' => rtrim((string) $h['RP']));
+        $libres = array();
+        $l = $oq("SELECT * FROM LIBRES_EMPLEADOS l WHERE l.EMPLEADO_ID = $id");
+        if ($l) foreach ($l[0] as $k => $v) {
+            if ($k === 'EMPLEADO_ID') continue;
+            if ($v instanceof DateTime) $v = $v->format('Y-m-d');
+            $libres[] = array('campo' => ucfirst(strtolower(str_replace('_', ' ', $k))), 'valor' => $v === null ? '' : rtrim((string) $v));
+        }
+
+        $regimenSat = array('02' => 'Sueldos (Incluye ingresos señalados en la fracción I del artículo 94 de LISR)', '03' => 'Jubilados', '04' => 'Pensionados',
+            '05' => 'Asimilados miembros sociedades cooperativas de producción', '06' => 'Asimilados integrantes sociedades asociaciones civiles',
+            '07' => 'Asimilados miembros consejos', '08' => 'Asimilados comisionistas', '09' => 'Asimilados honorarios', '10' => 'Asimilados acciones',
+            '11' => 'Asimilados otros', '12' => 'Jubilados o pensionados', '13' => 'Indemnización o separación', '99' => 'Otro régimen');
+        $contratoSat = array('01' => 'Tiempo indeterminado', '02' => 'Obra determinada', '03' => 'Tiempo determinado', '04' => 'Por temporada', '05' => 'Sujeto a prueba',
+            '06' => 'Con capacitación inicial', '07' => 'Por pago de hora laborada', '08' => 'Por comisión laboral', '09' => 'Sin relación de trabajo',
+            '10' => 'Jubilación, pensión, retiro', '99' => 'Otro contrato');
+        $jornadaSat = array('01' => 'Diurna', '02' => 'Nocturna', '03' => 'Mixta', '04' => 'Por hora', '05' => 'Reducida', '06' => 'Continuada', '07' => 'Partida',
+            '08' => 'Por turnos', '99' => 'Otra jornada');
+        $rf = str_pad((string) $e['REGIMEN_FISCAL'], 2, '0', STR_PAD_LEFT);
+        $dir = trim(implode(' ', array_filter(array((string) $e['NOMBRE_CALLE'] ?: (string) $e['CALLE'], (string) $e['NUM_EXTERIOR'], $e['NUM_INTERIOR'] ? 'Int. ' . $e['NUM_INTERIOR'] : ''))));
+        return array(
+            'id' => $id, 'numero' => trim((string) $e['NUMERO']), 'nombre' => $e['NOMBRE_COMPLETO'],
+            'general' => array(
+                'nombre' => $e['NOMBRE_COMPLETO'], 'paterno' => $e['APELLIDO_PATERNO'], 'materno' => $e['APELLIDO_MATERNO'], 'nombres' => $e['NOMBRES'],
+                'tipo' => $de(array('S' => 'Sueldos y salarios', 'A' => 'Asimilados a salarios'), $e['REGIMEN']), 'numero' => trim((string) $e['NUMERO']),
+                'puesto' => $e['X_PUESTO'], 'departamento' => $e['X_DEPTO'], 'jefe' => $e['X_JEFE'], 'esJefe' => (int) $e['ES_JEFE'] === 1,
+                'frecuencia' => $e['X_FRECUENCIA'], 'registro' => $e['X_REGPAT'], 'registroLugar' => trim($e['X_REGPAT_CIUDAD'] . ($e['X_REGPAT_EDO'] ? ',' . $e['X_REGPAT_EDO'] : '')),
+                'formaPago' => $de(array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia'), $e['FORMA_PAGO']) . ($e['FORMA_PAGO'] === 'T' && $e['X_GRUPO_PAGO'] ? ' - ' . $e['X_GRUPO_PAGO'] : ''),
+                'contrato' => $de(array('P' => 'Planta', 'E' => 'Eventual', 'T' => 'Temporal'), $e['CONTRATO']), 'periodoDias' => (float) $e['DIAS_HRS_JSR'],
+                'horario' => $e['HORARIO'], 'turno' => $de(array('M' => 'Matutino', 'V' => 'Vespertino', 'N' => 'Nocturno', 'X' => 'Mixto'), $e['TURNO']),
+                'turnoLaboral' => $e['X_TURNO_LAB'], 'jornada' => (float) $e['JORNADA'], 'claves' => $claves,
+                'estatus' => $de(array('A' => 'Activo', 'I' => 'Inactivo', 'B' => 'Baja'), $e['ESTATUS']), 'ingreso' => $e['FECHA_INGRESO'],
+                'regimenSat' => $de($regimenSat, $rf), 'contratoSat' => $de($contratoSat, $e['CONTRATO_SAT']), 'jornadaSat' => $de($jornadaSat, $e['JORNADA_SAT']),
+                'sindicalizado' => $sino($e['ES_SINDICALIZADO']),
+                'ingresoSat' => $de(array('2' => 'Asalariados con ingresos menores o iguales a $400,000.00'), $e['INGRESO_SAT'])),
+            'salario' => array(
+                'tipoSalario' => $de(array('0' => 'Fijo', '1' => 'Variable', '2' => 'Mixto'), $e['TIPO_SALARIO']), 'zona' => $e['ZONA_SALMIN'],
+                'tablaAntig' => $e['X_TABLA_ANTIG'], 'sd' => (float) $e['SALARIO_DIARIO'], 'sh' => (float) $e['SALARIO_HORA'], 'pctInteg' => (float) $e['PCTJE_INTEG'],
+                'sdi' => (float) $e['SALARIO_INTEG'], 'ptu' => $sino($e['PTU']), 'imss' => $sino($e['IMSS']), 'cas' => $sino($e['CAS']),
+                'pensionado' => $sino($e['PENSIONADO']), 'calcIsrAnual' => $sino($e['CALC_ISR_ANUAL']), 'deshabImptos' => $sino($e['DESHAB_IMPTOS']),
+                'directivo' => (int) $e['ES_DIR_ADMR_GTE_GRAL'] === 1, 'presentaDeclaracion' => (int) $e['PRESENTA_DECLARACION'] === 1),
+            'periodicos' => $periodicos,
+            'personales' => array(
+                'direccion' => $dir, 'colonia' => $e['COLONIA'], 'poblacion' => $e['POBLACION'], 'referencia' => $e['REFERENCIA'],
+                'ciudad' => trim($e['X_CIUDAD'] . ($e['X_ESTADO'] ? ', ' . $e['X_ESTADO'] : '')), 'cp' => $e['CODIGO_POSTAL'],
+                'telefono1' => $e['TELEFONO1'], 'telefono2' => $e['TELEFONO2'], 'email' => $e['EMAIL'],
+                'sexo' => $de(array('F' => 'Femenino', 'M' => 'Masculino'), $e['SEXO']), 'nacimiento' => $e['FECHA_NACIMIENTO'],
+                'lugarNacimiento' => trim($e['X_CIUDAD_NAC'] . ($e['X_ESTADO_NAC'] ? ', ' . $e['X_ESTADO_NAC'] : '')),
+                'estadoCivil' => $de(array('S' => 'Soltero(a)', 'C' => 'Casado(a)', 'D' => 'Divorciado(a)', 'V' => 'Viudo(a)', 'U' => 'Unión libre'), $e['ESTADO_CIVIL']),
+                'hijos' => $e['NUM_HIJOS'], 'padre' => $e['NOMBRE_PADRE'], 'madre' => $e['NOMBRE_MADRE'],
+                'rfc' => $e['RFC'], 'curp' => $e['CURP'], 'nss' => $e['REG_IMSS'], 'unidadMedica' => $e['UNIDAD_MEDICA']),
+            'particulares' => $libres,
+            'historial' => $historial,
+            'auditoria' => array('creo' => $e['USUARIO_CREADOR'], 'creado' => $e['FECHA_HORA_CREACION'], 'modifico' => $e['USUARIO_ULT_MODIF'], 'modificado' => $e['FECHA_HORA_ULT_MODIF']),
+        );
+    }
+
+    /** Fotografía del empleado (IMAGENES_EMPLEADOS de Microsip): array(bytes, mime) o null si no tiene. */
+    public function foto($empresaId, $empleadoId)
+    {
+        $this->load->model('NominaModel');
+        $r = $this->NominaModel->openquery($empresaId, 'SELECT FIRST 1 i.IMAGEN FROM IMAGENES_EMPLEADOS i WHERE i.EMPLEADO_ID = ' . (int) $empleadoId . ' ORDER BY i.IMAGEN_EMPLEADO_ID');
+        if (!$r || !is_string($r[0]['IMAGEN']) || strlen($r[0]['IMAGEN']) < 8) return null;
+        $b = $r[0]['IMAGEN']; $c = substr($b, 0, 4);
+        $mime = substr($c, 0, 2) === "\xFF\xD8" ? 'image/jpeg' : ($c === "\x89PNG" ? 'image/png' : (substr($c, 0, 2) === 'BM' ? 'image/bmp' : (substr($c, 0, 3) === 'GIF' ? 'image/gif' : null)));
+        return $mime ? array($b, $mime) : null;
     }
 }

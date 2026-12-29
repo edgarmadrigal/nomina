@@ -2,7 +2,8 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 
 /**
- * Nómina con el entorno de Microsip Nómina (solo administrador: hook PermisoAcceso::revisarSoloAdmin).
+ * Nómina con el entorno de Microsip Nómina (administrador, o quien tenga la pantalla asignada: hook PermisoAcceso::revisarSoloAdmin).
+ * Quien no es administrador solo ve las empresas que tiene asignadas en Usuarios (plantas que puede ver).
  * Barra vertical Nóminas / Movimientos / Catálogos, carpetas con su vista, menús Reportes y Herramientas.
  * Carpetas en models/NominaEntornoModel.php (por ahora leen el Microsip de la empresa).
  */
@@ -12,6 +13,17 @@ class NominaEntorno extends CI_Controller {
     {
         parent::__construct();
         $this->load->model('NominaEntornoModel');
+        $this->load->model('PermisoModel');
+        $u = isset($this->session->userdata['login']['user']) ? $this->session->userdata['login']['user'] : null;
+        $this->empresasPermitidas = PermisoModel::esAdmin($u) ? null : ($this->PermisoModel->empresasSesion() ?: null);
+    }
+
+    /** null = todas (administrador o usuario sin plantas asignadas); si no, ids de las empresas que puede ver. */
+    private $empresasPermitidas = null;
+
+    private function empresaPermitida($empresa)
+    {
+        return $this->empresasPermitidas === null || in_array((int) $empresa, $this->empresasPermitidas, true);
     }
 
     public function index()
@@ -21,7 +33,7 @@ class NominaEntorno extends CI_Controller {
             $data['carpetas'][$k] = array('grupo' => $c['grupo'], 'titulo' => $c['titulo'], 'icono' => $c['icono'], 'color' => $c['color'],
                 'periodo' => $c['periodo'], 'filtroEstatus' => !empty($c['filtroEstatus']), 'columnas' => $c['columnas']);
         $this->load->model('NominaModel');
-        $data['empresas'] = $this->NominaModel->empresas();
+        $data['empresas'] = array_values(array_filter($this->NominaModel->empresas(), function ($e) { return $this->empresaPermitida($e['id']); }));
         $this->load->view('header', $data);
         $this->load->view('NominaEntornoView', $data);
         $this->load->view('footer', $data);
@@ -37,6 +49,7 @@ class NominaEntorno extends CI_Controller {
         if ($desde > $hasta) list($desde, $hasta) = array($hasta, $desde);
         $estatus = in_array($this->input->post('estatus'), array('A', 'B', 'T'), true) ? $this->input->post('estatus') : 'A';
         if (!$empresa) { $this->json(array('exito' => false, 'mensaje' => 'Elige una empresa.')); return; }
+        if (!$this->empresaPermitida($empresa)) { $this->json(array('exito' => false, 'mensaje' => 'No tienes permiso para esa empresa.')); return; }
         try {
             $r = $this->NominaEntornoModel->carpeta($empresa, $clave, $desde, $hasta, $estatus);
             $this->json(array('exito' => true, 'filas' => $r['filas'], 'mas' => $r['mas'], 'desde' => $desde, 'hasta' => $hasta,
@@ -46,11 +59,36 @@ class NominaEntorno extends CI_Controller {
         }
     }
 
+    /** Ficha del empleado como la ventana "Empleado" de Microsip (solo consulta). POST: empresa, id (EMPLEADO_ID). */
+    public function empleado()
+    {
+        if (function_exists('session_write_close')) session_write_close();
+        $empresa = (int) $this->input->post('empresa');
+        if (!$empresa || !$this->empresaPermitida($empresa)) { $this->json(array('exito' => false, 'mensaje' => 'No tienes permiso para esa empresa.')); return; }
+        try {
+            $this->json(array('exito' => true, 'empleado' => $this->NominaEntornoModel->empleado($empresa, (int) $this->input->post('id'))));
+        } catch (Exception $e) {
+            $this->json(array('exito' => false, 'mensaje' => $e->getMessage()));
+        }
+    }
+
+    /** Fotografía del empleado de Microsip. GET: empresa, id. 404 si no tiene. */
+    public function foto()
+    {
+        if (function_exists('session_write_close')) session_write_close();
+        $empresa = (int) $this->input->get('empresa');
+        if (!$empresa || !$this->empresaPermitida($empresa)) { $this->output->set_status_header(403); return; }
+        try { $f = $this->NominaEntornoModel->foto($empresa, (int) $this->input->get('id')); } catch (Exception $e) { $f = null; }
+        if (!$f) { $this->output->set_status_header(404); return; }
+        $this->output->set_header('Cache-Control: private, max-age=600')->set_content_type($f[1])->set_output($f[0]);
+    }
+
     /** Datos del diálogo "Datos para la impresión" de los reportes (nóminas y grupos de empleados). */
     public function reporteOpciones()
     {
         if (function_exists('session_write_close')) session_write_close();
         $empresa = (int) $this->input->post('empresa');
+        if (!$this->empresaPermitida($empresa)) { $this->json(array('exito' => false, 'mensaje' => 'No tienes permiso para esa empresa.')); return; }
         try {
             $this->load->model('NominaReportesModel');
             $this->json(array('exito' => true) + $this->NominaReportesModel->opciones($empresa));
@@ -61,14 +99,15 @@ class NominaEntorno extends CI_Controller {
 
     /**
      * Vista previa / impresión de un reporte (se abre en otra pestaña) o su archivo de Excel.
-     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro|incidencias|ptu|empleados|cfdicancel|ptudet|vacaciones|riesgos|isranual|periodicos|simsueldos), nomina (o del/al para impuestos, subsidio, auxiliares, ahorro, incidencias y cfdicancel; ejercicio para ptu; nada para empleados), tipoInc, estatusEmp, particulares, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
+     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro|incidencias|ptu|empleados|cfdicancel|ptudet|vacaciones|riesgos|isranual|periodicos|simsueldos|relperiodo), nomina (o del/al para impuestos, subsidio, auxiliares, ahorro, incidencias y cfdicancel; ejercicio para ptu; nada para empleados), tipoInc, estatusEmp, particulares, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
      */
     public function reporte()
     {
         if (function_exists('session_write_close')) session_write_close();
         $p = $this->input->post();
         $empresa = (int) $p['empresa'];
-        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias', 'ptu', 'empleados', 'cfdicancel', 'ptudet', 'vacaciones', 'riesgos', 'isranual', 'periodicos', 'simsueldos'), true) ? $p['reporte'] : 'listado';
+        if (!$this->empresaPermitida($empresa)) { echo '<p style="font-family:Tahoma;color:#a00">No tienes permiso para esa empresa.</p>'; return; }
+        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias', 'ptu', 'empleados', 'cfdicancel', 'ptudet', 'vacaciones', 'riesgos', 'isranual', 'periodicos', 'simsueldos', 'relperiodo'), true) ? $p['reporte'] : 'listado';
         $si = function ($k) use ($p) { return !empty($p[$k]) && $p[$k] !== '0'; };
         $soloListado = $reporte === 'listado';
         $o = array('grupo' => isset($p['grupo']) ? $p['grupo'] : 'todos', 'valor' => isset($p['valor']) ? $p['valor'] : '',
@@ -77,7 +116,7 @@ class NominaEntorno extends CI_Controller {
             'soloTotales' => $si('soloTotales') && $reporte !== 'tabular', 'paginaNueva' => $si('paginaNueva') && $reporte !== 'tabular',
             'moneda' => ($si('moneda') && $soloListado) || $reporte === 'moneda', 'obligaciones' => $si('obligaciones') && $soloListado,
             // Relaciones de la nómina y Auxiliares: un concepto ("P|clave" / "R|clave") o todos
-            'concepto' => in_array($reporte, array('relaciones', 'auxiliares', 'ahorro', 'periodicos'), true) && $si('unConcepto') && !empty($p['concepto']) ? (string) $p['concepto'] : '');
+            'concepto' => in_array($reporte, array('relaciones', 'auxiliares', 'ahorro', 'periodicos', 'relperiodo'), true) && $si('unConcepto') && !empty($p['concepto']) ? (string) $p['concepto'] : '');
         if ($o['orden'] === 'cuenta' && $reporte !== 'pagos') $o['orden'] = 'numero';
         $this->load->model('NominaReportesModel');
         try {
@@ -124,6 +163,8 @@ class NominaEntorno extends CI_Controller {
             } elseif ($reporte === 'incidencias') {
                 $o['tipoInc'] = isset($p['tipoInc']) ? (string) $p['tipoInc'] : '';
                 $d = $this->NominaReportesModel->incidencias($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
+            } elseif ($reporte === 'relperiodo') {
+                $d = $this->NominaReportesModel->relacionesPeriodo($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
             } elseif ($reporte === 'ahorro') {
                 $d = $this->NominaReportesModel->ahorro($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
             } elseif ($reporte === 'auxiliares') {

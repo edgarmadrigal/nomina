@@ -16,12 +16,19 @@ $herramientas = array('Preferencias de la empresa', 'Período de trabajo', '-', 
 // Lo que ya existe en el sistema
 $repHechos = array('Listado de la nómina' => 'listado', 'Listado de la nómina tabular' => 'tabular', 'Desglose de moneda' => 'moneda',
     'Relación de pagos de nómina' => 'pagos', 'Relaciones de la nómina' => 'relaciones',
-    'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro', 'Incidencias' => 'incidencias', 'PTU del ejercicio' => 'ptu', 'Empleados' => 'empleados', 'CFDI cancelados de pagos de nómina' => 'cfdicancel', 'Determinación del reparto de utilidades' => 'ptudet', 'Períodos vacacionales' => 'vacaciones', 'Declaración anual de riesgos de trabajo' => 'riesgos', 'Impuesto anual de los empleados' => 'isranual', 'Relaciones de conceptos periódicos' => 'periodicos', 'Simulación de cambio de sueldos' => 'simsueldos');
+    'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro', 'Incidencias' => 'incidencias', 'PTU del ejercicio' => 'ptu', 'Empleados' => 'empleados', 'CFDI cancelados de pagos de nómina' => 'cfdicancel', 'Determinación del reparto de utilidades' => 'ptudet', 'Períodos vacacionales' => 'vacaciones', 'Declaración anual de riesgos de trabajo' => 'riesgos', 'Impuesto anual de los empleados' => 'isranual', 'Relaciones de conceptos periódicos' => 'periodicos', 'Simulación de cambio de sueldos' => 'simsueldos', 'Relaciones de nómina' => 'relperiodo');
 $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de la empresa' => 'NominaCatalogos');
 ?>
 <style>
     .ms-ventana { border: 1px solid #6b8fc7; background: #f4f6fa; font-family: Tahoma, 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #000;
         display: flex; flex-direction: column; height: calc(100vh - 150px); min-height: 480px; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+    /* Modo nocturno (assets/css/modo-nocturno.css pinta span/td/th/label de claro): la ventana tipo Microsip es clara,
+       así que su texto hereda los colores de la ventana (negro; blanco en el título y en el renglón seleccionado). */
+    html.modo-nocturno .ms-ventana span, html.modo-nocturno .ms-ventana td, html.modo-nocturno .ms-ventana th, html.modo-nocturno .ms-ventana label,
+    html.modo-nocturno .ms-ventana p, html.modo-nocturno .ms-ventana b, html.modo-nocturno .ms-ventana h1, html.modo-nocturno .ms-ventana h2,
+    html.modo-nocturno .ms-ventana h3, html.modo-nocturno .ms-ventana h4, html.modo-nocturno .ms-ventana h5, html.modo-nocturno .ms-ventana h6 { color: inherit; }
+    html.modo-nocturno .ms-ventana small, html.modo-nocturno .ms-ventana .text-muted { color: #666 !important; }
+    html.modo-nocturno .ms-ventana .ms-cab input, html.modo-nocturno .ms-ventana .ms-cab select { background-color: #fff !important; color: #000 !important; border-color: #9fb2d1 !important; }
     .ms-titulo { background: linear-gradient(#3d7bd9, #1f5bbf); color: #fff; font-weight: bold; padding: 4px 8px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
     .ms-titulo select { font-size: 12px; height: 22px; padding: 0 4px; border: 1px solid #1b4a9a; }
     .ms-menu { background: #eef1f6; border-bottom: 1px solid #c5cfdf; display: flex; padding: 1px 4px; position: relative; user-select: none; }
@@ -89,6 +96,56 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
         visibility: visible !important; pointer-events: auto !important; margin: 0; width: 13px; height: 13px; }
     #msReporte select { font-size: 12px; height: 26px; padding: 0 4px; }
     #msReporte fieldset.ms-oculto, #msReporte fieldset > div.ms-oculto, #msReporte fieldset > div.d-flex.ms-oculto, #msReporte fieldset label.ms-oculto { display: none !important; }
+    /* ===== Ventana "Empleado" como la de Microsip (solo consulta) ===== */
+    #msEmpleado .modal-dialog { max-width: 820px; }
+    #msEmpleado .modal-content, html.modo-nocturno #msEmpleado .modal-content { background: #f0f0f0 !important; color: #000 !important; border: 1px solid #7a7a7a; border-radius: 0;
+        font-family: 'Segoe UI', Tahoma, Arial, sans-serif; font-size: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+    html.modo-nocturno #msEmpleado div, html.modo-nocturno #msEmpleado span, html.modo-nocturno #msEmpleado td, html.modo-nocturno #msEmpleado th,
+    html.modo-nocturno #msEmpleado b, html.modo-nocturno #msEmpleado u, html.modo-nocturno #msEmpleado small { color: inherit; }
+    .mse-tit { display: flex; align-items: center; gap: 7px; padding: 6px 4px 6px 10px; background: #fff; color: #444; font-size: 13px; }
+    .mse-tit i { color: #c0392b; }
+    .mse-tit .mse-x { margin-left: auto; width: 34px; text-align: center; cursor: pointer; font-size: 15px; color: #333; }
+    .mse-tit .mse-x:hover { background: #e81123; color: #fff; }
+    .mse-menu { padding: 3px 8px; background: #fff; border-bottom: 1px solid #e3e3e3; }
+    .mse-menu span { margin-right: 14px; color: #000; }
+    .mse-barra { display: flex; align-items: center; gap: 3px; padding: 3px 8px; background: #fff; border-bottom: 1px solid #d6d6d6; }
+    .mse-barra .mse-zoom { border: 1px solid #b7b7b7; padding: 0 18px 0 4px; height: 20px; line-height: 18px; position: relative; color: #000; background: #fff; }
+    .mse-barra .mse-zoom:after { content: '\25BE'; position: absolute; right: 4px; color: #555; }
+    .mse-barra button { background: transparent; border: 1px solid transparent; padding: 1px 6px; font-size: 12px; color: #000; display: flex; align-items: center; gap: 4px; }
+    .mse-barra button:disabled { color: #9a9a9a; }
+    .mse-barra button:disabled i { opacity: .45; }
+    .mse-barra button:hover:not(:disabled) { background: #dbe6f7; border-color: #7da2ce; }
+    .mse-barra .mse-sep { width: 1px; height: 18px; background: #ccc; margin: 0 3px; }
+    .mse-tabs { display: flex; padding: 6px 8px 0; background: #f0f0f0; border-bottom: 1px solid #adadad; }
+    .mse-tabs div { padding: 3px 7px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: 0; cursor: pointer; color: #000; }
+    .mse-tabs div:hover { background: #e5f1fb; }
+    .mse-tabs div.act { background: #fff; border-color: #adadad; }
+    .mse-cuerpo { background: #fff; margin: 0 8px; padding: 10px 12px; height: 500px; overflow: auto; border: 1px solid #adadad; border-top: 0; color: #000; }
+    .mse-pie { display: flex; align-items: center; padding: 6px 8px; color: #555; }
+    .mse-pie button { margin-left: auto; border: 1px solid #adadad; background: linear-gradient(#fdfdfd, #e5e5e5); padding: 2px 16px; color: #000; }
+    .mse-fila { display: flex; align-items: center; gap: 6px; margin: 5px 0; }
+    .mse-et { width: 104px; flex: none; color: #000; }
+    .mse-et.dis { color: #9a9a9a; }
+    .mse-v { border: 1px solid #b7b7b7; background: #fff; min-height: 21px; line-height: 15px; padding: 2px 5px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #000; }
+    .mse-v.combo { position: relative; padding-right: 20px; }
+    .mse-v.combo:after { content: '\25BE'; position: absolute; right: 5px; top: 2px; color: #555; }
+    .mse-v.dis { background: #f4f4f4; color: #8a8a8a; }
+    .mse-v.n { text-align: right; flex: none; }
+    .mse-btn { border: 1px solid #adadad; background: linear-gradient(#fdfdfd, #e5e5e5); padding: 2px 6px; width: 82px; flex: none; text-align: center; color: #000; }
+    .mse-chk { display: inline-flex; align-items: center; gap: 4px; color: #000; }
+    .mse-chk:before { content: ''; width: 13px; height: 13px; border: 1px solid #333; background: #fff; display: inline-block; font-size: 11px; line-height: 11px; text-align: center; }
+    .mse-chk.si:before { content: '\2714'; }
+    .mse-hr { border-top: 1px solid #c8c8c8; margin: 10px 0; }
+    .mse-caja { border: 1px solid #c8c8c8; padding: 6px 10px 4px; margin-top: 8px; }
+    .mse-caja > .mse-cap { margin: -14px 0 2px -4px; background: #fff; padding: 0 4px; display: inline-block; color: #000; }
+    .mse-foto { width: 112px; height: 124px; border: 1px solid #7a7a7a; box-shadow: inset 1px 1px 2px #999; display: flex; align-items: center; justify-content: center; color: #333; background: #fff; overflow: hidden; }
+    .mse-foto img { max-width: 100%; max-height: 100%; }
+    table.mse-t { border-collapse: collapse; width: 100%; }
+    table.mse-t th { background: linear-gradient(#fff, #ececec); border: 1px solid #d0d0d0; padding: 2px 6px; font-weight: normal; text-align: left; color: #000; white-space: nowrap; }
+    table.mse-t td { border: 1px solid #e6e6e6; padding: 2px 6px; color: #000; white-space: nowrap; }
+    table.mse-t td.n, table.mse-t th.n { text-align: right; }
+    table.mse-t tr.gris td { color: #8a8a8a; }
+    .mse-vacio { color: #888; padding: 20px; text-align: center; }
     #msElemento .modal-body table td { padding: 2px 8px; font-size: 13px; }
     #msElemento .modal-body table td:first-child { color: #555; width: 40%; }
 </style>
@@ -187,6 +244,24 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
         <div class="modal-footer py-2"><small class="text-muted mr-auto">Solo consulta: se edita en Microsip mientras no se reemplace.</small><button class="btn btn-secondary btn-sm" data-dismiss="modal">Cerrar</button></div>
     </div></div>
 </div>
+<div class="modal fade" id="msEmpleado" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document"><div class="modal-content">
+        <div class="mse-tit"><i class="fa fa-user"></i> <span id="mseTitulo">Empleado</span><span class="mse-x" data-dismiss="modal" title="Cerrar">&#10005;</span></div>
+        <div class="mse-menu"><span><u>A</u>rchivo</span><span><u>E</u>dición</span><span><u>V</u>er</span><span><u>?</u></span></div>
+        <div class="mse-barra"><span class="mse-zoom">100%</span>
+            <button disabled title="Solo consulta"><i class="fa fa-floppy-o" style="color:#2f5da8"></i> Guardar y cerrar</button>
+            <button disabled title="Solo consulta"><i class="fa fa-plus-square" style="color:#27ae60"></i> Guardar y nuevo</button><span class="mse-sep"></span>
+            <button disabled title="Solo consulta"><i class="fa fa-pencil" style="color:#d9a400"></i></button>
+            <button disabled title="Solo consulta"><i class="fa fa-times" style="color:#c0392b"></i></button><span class="mse-sep"></span>
+            <button id="mseAnt" title="Empleado anterior"><i class="fa fa-arrow-up" style="color:#2f5da8"></i></button>
+            <button id="mseSig" title="Empleado siguiente"><i class="fa fa-arrow-down" style="color:#2f5da8"></i></button><span class="mse-sep"></span>
+            <button disabled><i class="fa fa-question-circle" style="color:#2f5da8"></i></button></div>
+        <div class="mse-tabs" id="mseTabs"><div data-t="general" class="act">General</div><div data-t="salario">Salario</div><div data-t="periodicos">Conceptos periódicos</div>
+            <div data-t="personales">Datos personales</div><div data-t="particulares">Datos particulares</div><div data-t="historial">Historial</div></div>
+        <div class="mse-cuerpo" id="mseCuerpo"></div>
+        <div class="mse-pie"><small id="mseAudit"></small><button data-dismiss="modal">Cerrar</button></div>
+    </div></div>
+</div>
 <div class="modal fade" id="msReporte" tabindex="-1" role="dialog">
     <div class="modal-dialog" role="document" style="max-width:620px"><div class="modal-content" style="font-family:Tahoma,'Segoe UI',Arial; font-size:12px;">
         <div class="modal-header py-2" style="background:linear-gradient(#3d7bd9,#1f5bbf); color:#fff;"><h6 class="modal-title" id="msRepTitulo"></h6>
@@ -211,7 +286,7 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                 <select name="valor" id="msRepValor" class="form-control form-control-sm mt-1" style="display:none"></select>
             </fieldset>
             <fieldset class="border p-2 mb-2" id="msRepOpciones"><legend class="w-auto px-1 mb-0" style="font-size:12px">Opciones</legend>
-                <div class="d-flex align-items-center mb-2" data-rep="relaciones auxiliares ahorro periodicos"><label class="mb-0 mr-2"><input type="checkbox" name="unConcepto" value="1"> Un concepto</label>
+                <div class="d-flex align-items-center mb-2" data-rep="relaciones auxiliares ahorro periodicos relperiodo"><label class="mb-0 mr-2"><input type="checkbox" name="unConcepto" value="1"> Un concepto</label>
                     <select name="concepto" id="msRepConcepto" class="form-control form-control-sm" style="width:auto; max-width:380px" disabled></select></div>
                 <div class="d-flex align-items-center mb-2" data-rep="incidencias"><span class="mr-2">Tipo de incidencia:</span>
                     <select name="tipoInc" class="form-control form-control-sm" style="width:auto">
@@ -248,10 +323,10 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="conceptos" value="1" checked> Conceptos</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="moneda" value="1"> Desglose de moneda</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="obligaciones" value="1"> Obligaciones patronales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual periodicos simsueldos"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual periodicos simsueldos"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual periodicos simsueldos relperiodo"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual periodicos simsueldos relperiodo"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
                 </div>
-                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu empleados cfdicancel ptudet vacaciones isranual periodicos simsueldos"><span class="mr-2">Orden del reporte:</span>
+                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu empleados cfdicancel ptudet vacaciones isranual periodicos simsueldos relperiodo"><span class="mr-2">Orden del reporte:</span>
                     <select name="orden" id="msRepOrden" class="form-control form-control-sm" style="width:auto">
                         <option value="numero">Por número</option><option value="nombre">Por nombre</option><option value="departamento">Por departamento</option>
                         <option value="cuenta">Por cuenta bancaria (cheques y transferencias)</option></select></div>

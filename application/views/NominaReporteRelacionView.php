@@ -16,6 +16,7 @@
  *   ptudet     = Determinación del reparto de utilidades de una nómina de PTU (NominaReportesModel::determinacionPtu)
  *   isranual   = Impuesto anual de los empleados: cálculo anual del ISR, a cargo / a favor (NominaReportesModel::isrAnual)
  *   periodicos = Relaciones de conceptos periódicos: empleados por concepto con cuota, vigencia y último importe (NominaReportesModel::conceptosPeriodicos)
+ *   relperiodo = Relaciones de nómina (otros): por concepto, lo pagado a cada empleado en un período de fechas de pago (NominaReportesModel::relacionesPeriodo)
  *   simsueldos = Simulación de cambio de sueldos: nuevo salario diario, por hora e integrado con un aumento (NominaReportesModel::simulacionSueldos)
  *   cfdicancel = CFDI cancelados de pagos de nómina, por fecha de cancelación (NominaReportesModel::cfdiCancelados)
  */
@@ -25,7 +26,7 @@ $fe = function ($v) { return $v ? date('d/m/Y', strtotime($v)) : ''; };
 $h = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); };
 $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
 $formas = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
-$titulos = array('simsueldos' => 'Simulación de cambio de sueldos', 'moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
+$titulos = array('relperiodo' => 'Relaciones de nómina', 'simsueldos' => 'Simulación de cambio de sueldos', 'moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
     'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina', 'ptudet' => 'Determinación del reparto de utilidades', 'vacaciones' => 'Períodos vacacionales', 'riesgos' => 'Declaración anual de riesgos de trabajo', 'isranual' => 'Impuesto anual de los empleados', 'periodicos' => 'Relaciones de conceptos periódicos');
 $porPeriodo = isset($periodo);
 $o = $opciones; $n = $nomina; $titulo = $titulos[$reporte];
@@ -175,7 +176,7 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     </table>
 <?php }
 
-/* =================== RELACIONES DE LA NÓMINA =================== */ if ($reporte === 'relaciones') {
+/* =================== RELACIONES DE LA NÓMINA (y de un período: relperiodo) =================== */ if ($reporte === 'relaciones' || $reporte === 'relperiodo') {
     // Por concepto: los empleados que lo tienen en esta nómina
     $porConcepto = array();
     foreach ($conceptos as $c) {
@@ -188,7 +189,7 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
         if (!isset($porConcepto[$k])) continue;
         $porConcepto[$k]['filas'][] = array('e' => $e, 'x' => $x);
     }
-    if (!$porConcepto) { ?><div>Ningún empleado tiene <?php echo $o['concepto'] !== '' ? 'ese concepto' : 'conceptos'; ?> en esta nómina.</div><?php }
+    if (!$porConcepto) { ?><div>Ningún empleado tiene <?php echo $o['concepto'] !== '' ? 'ese concepto' : 'conceptos'; ?> <?php echo $reporte === 'relperiodo' ? 'en el período' : 'en esta nómina'; ?>.</div><?php }
     $primero = true; $totNat = array('P' => 0, 'R' => 0);
     foreach ($porConcepto as $k => $pc) { $c = $pc['c']; $exento = $c['naturaleza'] === 'P' && abs($c['exento']) >= 0.005; ?>
     <div class="grupo<?php echo !$primero && $o['paginaNueva'] ? ' salto' : ''; ?>"><?php echo $h($c['clave'] . ' ' . $c['concepto']); ?> — <?php echo $c['naturaleza'] === 'P' ? 'Percepción' : 'Deducción'; ?></div>

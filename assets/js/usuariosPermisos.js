@@ -2,7 +2,7 @@
 // pantallas del menú (por sección) a la derecha; las plantas que puede ver las maneja UsuPlantas (usuarios.js).
 // Se guardan junto con el usuario (usuarios/edit e insert reciben conPermisos=1 y opciones[]).
 var Permisos = {
-    titulos: { 'General': 'General', 'Catalogos': 'Catálogos', 'Reportes': 'Reportes', 'Importar/Exportar': 'Importar / Exportar' },
+    titulos: { 'General': 'General', 'Catalogos': 'Catálogos', 'Reportes': 'Reportes', 'Importar/Exportar': 'Importar / Exportar', 'Nomina': 'Nómina (sueldos: solo de las plantas que puede ver)' },
     cargado: false,
     turno: 0,
 

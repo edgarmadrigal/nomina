@@ -228,6 +228,31 @@ class NominaReportesModel extends CI_Model {
     }
 
     /**
+     * Relaciones de nómina (Microsip, menú otros): por concepto, los empleados que lo tuvieron en los pagos con fecha dentro del
+     * período (varias nóminas sumadas), con unidades e importe. Usa los totales de auxiliares() y los acomoda como
+     * "Relaciones de la nómina" (detPercepciones / detDeducciones por empleado) para la misma vista.
+     */
+    public function relacionesPeriodo($empresa, $del, $al, array $o)
+    {
+        $o['soloTotales'] = true;   // auxiliares sumado por empleado y concepto (sin movimientos)
+        $a = $this->auxiliares($empresa, $del, $al, $o);
+        $emps = array();
+        foreach ($a['empleados'] as $e) {
+            $x = array('numero' => $e['numero'], 'nombre' => $e['nombre'], 'departamento' => $e['departamento'], 'pagos' => $e['pagos'],
+                'detPercepciones' => array(), 'detDeducciones' => array());
+            foreach ($e['conceptos'] as $c)
+                $x[$c['naturaleza'] === 'P' ? 'detPercepciones' : 'detDeducciones'][] = array('clave' => $c['clave'], 'concepto' => $c['concepto'],
+                    'unidades' => round($c['unidades'], 4), 'importe' => $c['importe'], 'gravable' => 0, 'exento' => 0);
+            $emps[] = $x;
+        }
+        $conceptos = array();
+        foreach ($a['conceptos'] as $c)
+            $conceptos[] = array('naturaleza' => $c['naturaleza'], 'clave' => $c['clave'], 'concepto' => $c['concepto'], 'empleados' => $c['empleados'],
+                'unidades' => round($c['unidades'], 4), 'importe' => $c['importe'], 'gravable' => 0, 'exento' => 0);
+        return array('nomina' => $a['nomina'], 'periodo' => $a['periodo'], 'empleados' => $emps, 'conceptos' => $conceptos, 'totales' => $a['totales']);
+    }
+
+    /**
      * Ahorro de los empleados (como Microsip): estado de cuenta por empleado y concepto de ahorro (CONCEPTOS_NO.TIPO = 'A').
      * Saldo anterior = todo lo anterior al período (+ saldos iniciales "S" hasta el final del período); aportación del
      * empleado = importe de la deducción, de la empresa = IMPORTE_AHORRO_EMPRESA (solo pagos aplicados); retiros =
