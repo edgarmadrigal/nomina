@@ -1021,5 +1021,46 @@ SET
     AND ( @NoEmpleado IS NULL OR TRY_CAST(a.Numero AS INT) = TRY_CAST(@NoEmpleado AS INT) );
  END
 
+ -- ============================================================
+ -- AJUSTE 2026-12-29: DIAS FUTUROS no son falta.
+ -- Si la semana se procesa antes de terminar (p. ej. semana 1 de 2027
+ -- procesada el 29-dic), los dias posteriores a hoy no tienen checadas
+ -- y salian como FALTA: el TXT para Microsip mandaba 2-3 faltas de mas.
+ -- Ahora un dia posterior a la fecha actual nunca es falta, y
+ -- FaltasTotales se reduce en los dias quitados.
+ -- ============================================================
+ DECLARE @hoy DATE = CAST(GETDATE() AS DATE);
+ IF CAST(@FechaFin AS DATE) > @hoy
+ BEGIN
+  DECLARE @futLun BIT = CASE WHEN CAST(@FechaInicio AS DATE)                   > @hoy THEN 1 ELSE 0 END
+         ,@futMar BIT = CASE WHEN CAST(DATEADD(DAY,1,@FechaInicio) AS DATE) > @hoy THEN 1 ELSE 0 END
+         ,@futMie BIT = CASE WHEN CAST(DATEADD(DAY,2,@FechaInicio) AS DATE) > @hoy THEN 1 ELSE 0 END
+         ,@futJue BIT = CASE WHEN CAST(DATEADD(DAY,3,@FechaInicio) AS DATE) > @hoy THEN 1 ELSE 0 END
+         ,@futVie BIT = CASE WHEN CAST(DATEADD(DAY,4,@FechaInicio) AS DATE) > @hoy THEN 1 ELSE 0 END
+         ,@futSab BIT = CASE WHEN CAST(DATEADD(DAY,5,@FechaInicio) AS DATE) > @hoy THEN 1 ELSE 0 END
+         ,@futDom BIT = CASE WHEN CAST(DATEADD(DAY,6,@FechaInicio) AS DATE) > @hoy THEN 1 ELSE 0 END;
+
+  UPDATE a SET
+    a.FaltasTotales  = CASE WHEN a.FaltasTotales IS NULL THEN NULL WHEN a.FaltasTotales - x.quitar > 0 THEN a.FaltasTotales - x.quitar ELSE 0 END
+   ,a.FaltaLunes     = CASE WHEN @futLun=1 THEN 0 ELSE a.FaltaLunes     END
+   ,a.FaltaMartes    = CASE WHEN @futMar=1 THEN 0 ELSE a.FaltaMartes    END
+   ,a.FaltaMiercoles = CASE WHEN @futMie=1 THEN 0 ELSE a.FaltaMiercoles END
+   ,a.FaltaJueves    = CASE WHEN @futJue=1 THEN 0 ELSE a.FaltaJueves    END
+   ,a.FaltaViernes   = CASE WHEN @futVie=1 THEN 0 ELSE a.FaltaViernes   END
+   ,a.FaltaSabado    = CASE WHEN @futSab=1 THEN 0 ELSE a.FaltaSabado    END
+   ,a.FaltaDomingo   = CASE WHEN @futDom=1 THEN 0 ELSE a.FaltaDomingo   END
+  FROM [Nominas].[dbo].[asistenciaBioStar] as a
+  CROSS APPLY (SELECT
+       (CASE WHEN @futLun=1 AND ISNULL(a.FaltaLunes,0)=1     THEN 1 ELSE 0 END)
+     + (CASE WHEN @futMar=1 AND ISNULL(a.FaltaMartes,0)=1    THEN 1 ELSE 0 END)
+     + (CASE WHEN @futMie=1 AND ISNULL(a.FaltaMiercoles,0)=1 THEN 1 ELSE 0 END)
+     + (CASE WHEN @futJue=1 AND ISNULL(a.FaltaJueves,0)=1    THEN 1 ELSE 0 END)
+     + (CASE WHEN @futVie=1 AND ISNULL(a.FaltaViernes,0)=1   THEN 1 ELSE 0 END)
+     + (CASE WHEN @futSab=1 AND ISNULL(a.FaltaSabado,0)=1    THEN 1 ELSE 0 END)
+     + (CASE WHEN @futDom=1 AND ISNULL(a.FaltaDomingo,0)=1   THEN 1 ELSE 0 END) AS quitar) x
+  WHERE a.anio = @anio AND a.NoSemana = @NoSemana AND a.empresa_id = @planta
+    AND ( @NoEmpleado IS NULL OR TRY_CAST(a.Numero AS INT) = TRY_CAST(@NoEmpleado AS INT) );
+ END
+
 END
 GO
