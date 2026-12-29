@@ -33,6 +33,24 @@ class NominaModel extends CI_Model {
         return $q->result_array();
     }
 
+    /**
+     * Como openquery(), pero regresa una columna de texto largo (BLOB SUB_TYPE TEXT, p. ej. el XML del CFDI) con sus bytes originales:
+     * por el servidor vinculado el texto llega con los acentos codificados dos veces (UTF-8 leído como Latin-1), y eso rompe el sello.
+     * $columnas = columnas normales del resultado; $binaria = la columna de texto largo (llega en $binaria . '_BIN').
+     */
+    public function openqueryBinario($empresaId, $firebird, array $columnas, $binaria)
+    {
+        $srv = $this->servidor($empresaId);
+        if (!$srv) throw new Exception('La empresa no tiene Microsip.');
+        $l = function ($c) { return '[' . preg_replace('/[^A-Za-z0-9_]/', '', $c) . ']'; };
+        $b = preg_replace('/[^A-Za-z0-9_]/', '', $binaria);
+        $sel = implode(', ', array_map(function ($c) use ($l) { return 'q.' . $l($c); }, $columnas));
+        $q = $this->db->query('SELECT ' . $sel . ($sel !== '' ? ', ' : '') . 'CAST(CAST(q.[' . $b . '] AS VARCHAR(MAX)) AS VARBINARY(MAX)) AS [' . $b . '_BIN] ' .
+            'FROM OPENQUERY([' . $srv . "], '" . str_replace("'", "''", $firebird) . "') q");
+        if (!$q) { $e = $this->db->error(); throw new Exception('Microsip: ' . $e['message']); }
+        return $q->result_array();
+    }
+
     /** Configuración del motor vigente a una fecha (Y-m-d). */
     public function configMotor($fecha)
     {

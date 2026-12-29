@@ -17,6 +17,8 @@ $herramientas = array('Preferencias de la empresa', 'Período de trabajo', '-', 
 $repHechos = array('Listado de la nómina' => 'listado', 'Listado de la nómina tabular' => 'tabular', 'Desglose de moneda' => 'moneda',
     'Relación de pagos de nómina' => 'pagos', 'Relaciones de la nómina' => 'relaciones',
     'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro', 'Incidencias' => 'incidencias', 'PTU del ejercicio' => 'ptu', 'Empleados' => 'empleados', 'CFDI cancelados de pagos de nómina' => 'cfdicancel', 'Determinación del reparto de utilidades' => 'ptudet', 'Períodos vacacionales' => 'vacaciones', 'Declaración anual de riesgos de trabajo' => 'riesgos', 'Impuesto anual de los empleados' => 'isranual', 'Relaciones de conceptos periódicos' => 'periodicos', 'Simulación de cambio de sueldos' => 'simsueldos', 'Relaciones de nómina' => 'relperiodo', 'Contratos LFT vencidos' => 'ctrvenc', 'Contratos LFT de los empleados' => 'ctremp', 'Viáticos' => 'viaticos', 'CFDI cancelados de viáticos' => 'cfdiviat');
+// Herramientas que se generan desde el diálogo de los reportes (archivos para descargar)
+$herrRep = array('Exportar comprobantes fiscales digitales' => 'xmlcfdi');
 $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de la empresa' => 'NominaCatalogos');
 ?>
 <style>
@@ -200,7 +202,8 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <?php } ?></div></div>
                 <div><span>Herramientas</span><div class="ms-sub">
                     <?php foreach ($herramientas as $h) { if ($h === '-') { echo '<hr>'; continue; } ?>
-                        <?php if (isset($hechos[$h])) { ?><a href="<?php echo base_url($hechos[$h]); ?>"><i class="fa fa-wrench"></i><?php echo $h; ?></a>
+                        <?php if (isset($herrRep[$h])) { ?><a data-rep="<?php echo $herrRep[$h]; ?>"><i class="fa fa-wrench"></i><?php echo $h; ?></a>
+                        <?php } elseif (isset($hechos[$h])) { ?><a href="<?php echo base_url($hechos[$h]); ?>"><i class="fa fa-wrench"></i><?php echo $h; ?></a>
                         <?php } else { ?><a class="pend" data-pend="<?php echo htmlspecialchars($h); ?>"><i class="fa fa-wrench"></i><?php echo $h; ?></a><?php } ?>
                     <?php } ?></div></div>
                 <div><span>?</span><div class="ms-sub"><a data-acc="ayuda"><i class="fa fa-question-circle"></i>Acerca de esta pantalla</a></div></div>
@@ -327,6 +330,9 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <span>Períodos:</span><select name="periodosVac" class="form-control form-control-sm" style="width:auto"><option value="1">El último</option><option value="2">Los 2 últimos</option><option value="3" selected>Los 3 últimos</option><option value="5">Los 5 últimos</option><option value="0">Todos</option></select>
                     <select name="estatusVac" class="form-control form-control-sm" style="width:auto"><option value="A">Activos</option><option value="AI">Activos e inactivos</option></select>
                     <label class="mb-0"><input type="checkbox" name="soloPendientes" value="1"> Solo con días pendientes</label></div>
+                <div class="d-flex align-items-center flex-wrap mb-2" data-rep="xmlcfdi" style="gap:6px 10px"><span>Tipo de nómina:</span>
+                    <select name="tipoXml" class="form-control form-control-sm" style="width:auto"><option value="">Todas</option><option value="N">Ordinaria</option><option value="A">Aguinaldo</option><option value="L">Liquidación</option><option value="R">Reparto de utilidades</option></select>
+                    <span style="color:#555">Se descarga un ZIP con el XML timbrado de cada recibo (tal como lo guarda Microsip) y un índice en CSV.</span></div>
                 <div class="d-flex align-items-center mb-2" data-rep="viaticos"><span class="mr-2">Estatus:</span>
                     <select name="estatusVia" class="form-control form-control-sm" style="width:auto"><option value="">Todos</option><option value="A">Abiertos</option><option value="E">Entregados</option><option value="C">Cerrados</option></select></div>
                 <div class="d-flex align-items-center flex-wrap mb-2" data-rep="ctrvenc ctremp" style="gap:6px 10px"><span>Al</span><input type="date" name="corteCt" id="msRepCorteCt" class="form-control form-control-sm" style="width:auto">

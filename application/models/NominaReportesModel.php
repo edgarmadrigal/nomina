@@ -1197,6 +1197,39 @@ class NominaReportesModel extends CI_Model {
             'periodo' => array('del' => $del, 'al' => $al), 'empleados' => array(), 'cfdiViat' => $lista, 'cfdiViatTot' => $tot);
     }
 
+    /**
+     * Exportar comprobantes fiscales digitales (herramienta de Microsip): el XML timbrado de cada pago de nómina con fecha de pago en el período,
+     * tal como está en USOS_FOLIOS_FISCALES (SISTEMA NO, DOCTO_ID = pago o su CFDI de indemnización), sin los timbres cancelados.
+     * $o: grupo/valor, tipoXml ('' todas | N | A | L | R). Regresa la lista con el XML ('xml') para armar el ZIP.
+     */
+    public function cfdiXml($empresa, $del, $al, array $o)
+    {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $del) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $al)) throw new Exception('Indica el período (fechas).');
+        if ($del > $al) list($del, $al) = array($al, $del);
+        $w = self::filtroGrupo($o);
+        if (!empty($o['tipoXml']) && in_array($o['tipoXml'], array('N', 'A', 'L', 'R'), true)) $w .= " AND p.TIPO_NOM = '{$o['tipoXml']}'";
+        $rows = $this->NominaModel->openqueryBinario($empresa,
+            "SELECT u.USO_FOLIO_ID AS ID, u.UUID AS UUID, u.XML AS XML, p.FECHA AS FP, p.TIPO_NOM AS TN, " .
+            "CASE WHEN u.DOCTO_ID = p.DOCTO_INDEM_ID THEN 1 ELSE 0 END AS INDEM, TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.RFC AS RFC " .
+            "FROM PAGOS_NOMINA p JOIN USOS_FOLIOS_FISCALES u ON u.SISTEMA = 'NO' AND (u.DOCTO_ID = p.PAGO_NOMINA_ID OR u.DOCTO_ID = p.DOCTO_INDEM_ID) " .
+            "JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID " .
+            "WHERE p.FECHA BETWEEN '$del' AND '$al' AND NOT EXISTS (SELECT 1 FROM USOS_FOLIOS_FISCALES_CANCELADOS x WHERE x.USO_FOLIO_ID = u.USO_FOLIO_ID)$w",
+            array('ID', 'UUID', 'FP', 'TN', 'INDEM', 'NUMERO', 'NOMBRE', 'RFC'), 'XML');
+        $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades');
+        $lista = array();
+        foreach ($rows as $r) {
+            $xml = (string) $r['XML_BIN'];
+            if ($xml === '') continue;
+            $uuid = strtoupper(trim((string) $r['UUID']));
+            $tn = self::t($r['TN']);
+            $lista[] = array('fecha' => self::f($r['FP']), 'numero' => $r['NUMERO'], 'nombre' => self::t($r['NOMBRE']), 'rfc' => strtoupper(trim((string) $r['RFC'])),
+                'uuid' => $uuid, 'tipo' => (isset($tipos[$tn]) ? $tipos[$tn] : $tn) . ((int) $r['INDEM'] ? ' (indemnización)' : ''),
+                'indem' => (bool) (int) $r['INDEM'], 'bytes' => strlen($xml), 'xml' => $xml);
+        }
+        usort($lista, function ($a, $b) { return strcmp($a['fecha'], $b['fecha']) ?: (strnatcmp($a['numero'], $b['numero']) ?: strcmp($a['uuid'], $b['uuid'])); });
+        return array('periodo' => array('del' => $del, 'al' => $al), 'comprobantes' => $lista);
+    }
+
     public static $estatusEmpleado = array('A' => 'Activo', 'I' => 'Inactivo', 'B' => 'Baja');
     public static $estadosCiviles = array('S' => 'Soltero(a)', 'C' => 'Casado(a)', 'D' => 'Divorciado(a)', 'V' => 'Viudo(a)', 'U' => 'Unión libre');
     public static $formasPago = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');

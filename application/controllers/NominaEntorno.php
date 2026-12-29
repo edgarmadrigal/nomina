@@ -99,7 +99,7 @@ class NominaEntorno extends CI_Controller {
 
     /**
      * Vista previa / impresión de un reporte (se abre en otra pestaña) o su archivo de Excel.
-     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro|incidencias|ptu|empleados|cfdicancel|ptudet|vacaciones|riesgos|isranual|periodicos|simsueldos|relperiodo|ctrvenc|ctremp|viaticos|cfdiviat), nomina (o del/al para impuestos, subsidio, auxiliares, ahorro, incidencias y cfdicancel; ejercicio para ptu; nada para empleados), tipoInc, estatusEmp, particulares, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
+     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro|incidencias|ptu|empleados|cfdicancel|ptudet|vacaciones|riesgos|isranual|periodicos|simsueldos|relperiodo|ctrvenc|ctremp|viaticos|cfdiviat|xmlcfdi), nomina (o del/al para impuestos, subsidio, auxiliares, ahorro, incidencias y cfdicancel; ejercicio para ptu; nada para empleados), tipoInc, estatusEmp, particulares, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
      */
     public function reporte()
     {
@@ -107,7 +107,7 @@ class NominaEntorno extends CI_Controller {
         $p = $this->input->post();
         $empresa = (int) $p['empresa'];
         if (!$this->empresaPermitida($empresa)) { echo '<p style="font-family:Tahoma;color:#a00">No tienes permiso para esa empresa.</p>'; return; }
-        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias', 'ptu', 'empleados', 'cfdicancel', 'ptudet', 'vacaciones', 'riesgos', 'isranual', 'periodicos', 'simsueldos', 'relperiodo', 'ctrvenc', 'ctremp', 'viaticos', 'cfdiviat'), true) ? $p['reporte'] : 'listado';
+        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias', 'ptu', 'empleados', 'cfdicancel', 'ptudet', 'vacaciones', 'riesgos', 'isranual', 'periodicos', 'simsueldos', 'relperiodo', 'ctrvenc', 'ctremp', 'viaticos', 'cfdiviat', 'xmlcfdi'), true) ? $p['reporte'] : 'listado';
         $si = function ($k) use ($p) { return !empty($p[$k]) && $p[$k] !== '0'; };
         $soloListado = $reporte === 'listado';
         $o = array('grupo' => isset($p['grupo']) ? $p['grupo'] : 'todos', 'valor' => isset($p['valor']) ? $p['valor'] : '',
@@ -161,6 +161,9 @@ class NominaEntorno extends CI_Controller {
                 $d = $this->NominaReportesModel->periodosVacacionales($empresa, $o);
             } elseif ($reporte === 'ptudet') {
                 $d = $this->NominaReportesModel->determinacionPtu($empresa, (int) $p['nomina'], $o);
+            } elseif ($reporte === 'xmlcfdi') {
+                $o['tipoXml'] = isset($p['tipoXml']) ? (string) $p['tipoXml'] : '';
+                $d = $this->NominaReportesModel->cfdiXml($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
             } elseif ($reporte === 'viaticos') {
                 $o['estatusVia'] = isset($p['estatusVia']) ? (string) $p['estatusVia'] : '';
                 $d = $this->NominaReportesModel->viaticos($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
@@ -189,6 +192,7 @@ class NominaEntorno extends CI_Controller {
         $empresaNombre = '';
         foreach ($this->NominaModel->empresas() as $e) if ((int) $e['id'] === $empresa) $empresaNombre = $e['nombre'];
         $d['empresa'] = $empresaNombre; $d['opciones'] = $o; $d['grupoTexto'] = isset($p['grupoTexto']) ? $p['grupoTexto'] : '';
+        if ($reporte === 'xmlcfdi') { $this->descargarCfdi($d); return; }
         if ($reporte === 'tabular') { $this->listadoTabular($d); return; }
         if ($reporte === 'empleados') { $this->empleadosExcel($d); return; }
         if ($reporte === 'listado') { $this->load->view('NominaReporteListadoView', $d); return; }
@@ -197,6 +201,45 @@ class NominaEntorno extends CI_Controller {
         if ($reporte === 'pagos' && $o['orden'] === 'cuenta')   // como Microsip: por cuenta bancaria solo entran cheques y transferencias
             $d['empleados'] = array_values(array_filter($d['empleados'], function ($e) { return in_array($e['formaPago'], array('C', 'T'), true); }));
         $this->load->view('NominaReporteRelacionView', $d);
+    }
+
+    /** Exportar comprobantes fiscales digitales: ZIP con los XML timbrados (bytes originales) y un índice CSV. */
+    private function descargarCfdi(array $d)
+    {
+        $c = $d['comprobantes'];
+        $per = 'del ' . date('d/m/Y', strtotime($d['periodo']['del'])) . ' al ' . date('d/m/Y', strtotime($d['periodo']['al']));
+        if (!$c) { echo '<p style="font-family:Tahoma;color:#a00">' . htmlspecialchars($d['empresa']) . ': no hay comprobantes timbrados con fecha de pago ' . $per . '.</p>'; return; }
+        $limpio = function ($t) { return trim(preg_replace('/[^A-Za-z0-9&Ññ_-]+/u', '_', (string) $t), '_'); };
+        $archivos = array(); $usados = array();
+        $csv = "\xEF\xBB\xBFFecha de pago,Número,Nombre,RFC,Tipo de nómina,UUID,Archivo\r\n";
+        foreach ($c as $x) {
+            $nom = $x['fecha'] . '_' . $limpio($x['numero']) . '_' . $limpio($x['rfc']) . '_' . $limpio($x['uuid']) . ($x['indem'] ? '_INDEM' : '') . '.xml';
+            if (isset($usados[$nom])) $nom = substr($nom, 0, -4) . '_' . (++$usados[$nom]) . '.xml'; else $usados[$nom] = 1;
+            $archivos[$nom] = $x['xml'];
+            $csv .= implode(',', array_map(function ($v) { return '"' . str_replace('"', '""', (string) $v) . '"'; },
+                array(date('d/m/Y', strtotime($x['fecha'])), $x['numero'], $x['nombre'], $x['rfc'], $x['tipo'], $x['uuid'], $nom))) . "\r\n";
+        }
+        $archivos['indice.csv'] = $csv;
+        $zip = $this->zip($archivos);
+        $nombre = 'CFDI nomina ' . $limpio($d['empresa']) . ' ' . $d['periodo']['del'] . ' al ' . $d['periodo']['al'] . '.zip';
+        $this->output->set_content_type('application/zip')
+            ->set_header('Content-Disposition: attachment; filename="' . $nombre . '"')
+            ->set_header('Content-Length: ' . strlen($zip))->set_output($zip);
+    }
+
+    /** ZIP en memoria (deflate de zlib; no depende de la extensión zip de PHP). $archivos = nombre => contenido. */
+    private function zip(array $archivos)
+    {
+        $datos = ''; $dir = ''; $n = 0;
+        $t = getdate(); $hora = ($t['hours'] << 11) | ($t['minutes'] << 5) | ($t['seconds'] >> 1); $dia = (($t['year'] - 1980) << 9) | ($t['mon'] << 5) | $t['mday'];
+        foreach ($archivos as $nombre => $cont) {
+            $comp = gzdeflate($cont, 6); $crc = crc32($cont); $ofs = strlen($datos);
+            $enc = pack('vvvvvVVVvv', 20, 0x0800, 8, $hora, $dia, $crc, strlen($comp), strlen($cont), strlen($nombre), 0);
+            $datos .= "PK\x03\x04" . $enc . $nombre . $comp;
+            $dir .= "PK\x01\x02" . pack('vvvvvvVVVvvvvvVV', 20, 20, 0x0800, 8, $hora, $dia, $crc, strlen($comp), strlen($cont), strlen($nombre), 0, 0, 0, 0, 32, $ofs) . $nombre;
+            $n++;
+        }
+        return $datos . $dir . "PK\x05\x06" . pack('vvvvVVv', 0, 0, $n, $n, strlen($dir), strlen($datos), 0);
     }
 
     /** Listado de la nómina tabular: Excel con los conceptos de percepción y deducción en columnas. */
