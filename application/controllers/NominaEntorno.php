@@ -61,14 +61,14 @@ class NominaEntorno extends CI_Controller {
 
     /**
      * Vista previa / impresión de un reporte (se abre en otra pestaña) o su archivo de Excel.
-     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro|incidencias|ptu|empleados|cfdicancel|ptudet|vacaciones|riesgos|isranual), nomina (o del/al para impuestos, subsidio, auxiliares, ahorro, incidencias y cfdicancel; ejercicio para ptu; nada para empleados), tipoInc, estatusEmp, particulares, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
+     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro|incidencias|ptu|empleados|cfdicancel|ptudet|vacaciones|riesgos|isranual|periodicos), nomina (o del/al para impuestos, subsidio, auxiliares, ahorro, incidencias y cfdicancel; ejercicio para ptu; nada para empleados), tipoInc, estatusEmp, particulares, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
      */
     public function reporte()
     {
         if (function_exists('session_write_close')) session_write_close();
         $p = $this->input->post();
         $empresa = (int) $p['empresa'];
-        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias', 'ptu', 'empleados', 'cfdicancel', 'ptudet', 'vacaciones', 'riesgos', 'isranual'), true) ? $p['reporte'] : 'listado';
+        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias', 'ptu', 'empleados', 'cfdicancel', 'ptudet', 'vacaciones', 'riesgos', 'isranual', 'periodicos'), true) ? $p['reporte'] : 'listado';
         $si = function ($k) use ($p) { return !empty($p[$k]) && $p[$k] !== '0'; };
         $soloListado = $reporte === 'listado';
         $o = array('grupo' => isset($p['grupo']) ? $p['grupo'] : 'todos', 'valor' => isset($p['valor']) ? $p['valor'] : '',
@@ -77,7 +77,7 @@ class NominaEntorno extends CI_Controller {
             'soloTotales' => $si('soloTotales') && $reporte !== 'tabular', 'paginaNueva' => $si('paginaNueva') && $reporte !== 'tabular',
             'moneda' => ($si('moneda') && $soloListado) || $reporte === 'moneda', 'obligaciones' => $si('obligaciones') && $soloListado,
             // Relaciones de la nómina y Auxiliares: un concepto ("P|clave" / "R|clave") o todos
-            'concepto' => in_array($reporte, array('relaciones', 'auxiliares', 'ahorro'), true) && $si('unConcepto') && !empty($p['concepto']) ? (string) $p['concepto'] : '');
+            'concepto' => in_array($reporte, array('relaciones', 'auxiliares', 'ahorro', 'periodicos'), true) && $si('unConcepto') && !empty($p['concepto']) ? (string) $p['concepto'] : '');
         if ($o['orden'] === 'cuenta' && $reporte !== 'pagos') $o['orden'] = 'numero';
         $this->load->model('NominaReportesModel');
         try {
@@ -89,6 +89,11 @@ class NominaEntorno extends CI_Controller {
                 $o['estatus'] = isset($p['estatusEmp']) && in_array($p['estatusEmp'], array('A', 'AI', 'T'), true) ? $p['estatusEmp'] : 'A';
                 $o['particulares'] = $si('particulares');
                 $d = $this->NominaReportesModel->empleados($empresa, $o);
+            } elseif ($reporte === 'periodicos') {
+                $o['estatus'] = isset($p['estatusCp']) && in_array($p['estatusCp'], array('A', 'AI', 'T'), true) ? $p['estatusCp'] : 'A';
+                $o['suspendidos'] = $si('suspendidosCp');
+                $o['vencidos'] = $si('vencidosCp');
+                $d = $this->NominaReportesModel->conceptosPeriodicos($empresa, $o);
             } elseif ($reporte === 'isranual') {
                 $o['soloAplican'] = $si('soloAplican');
                 $d = $this->NominaReportesModel->isrAnual($empresa, isset($p['anioIa']) ? (int) $p['anioIa'] : (int) date('Y'), $o);

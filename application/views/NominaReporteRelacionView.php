@@ -15,6 +15,7 @@
  *   vacaciones = Períodos vacacionales: días de vacaciones por año de servicio, disfrutados y pendientes (NominaReportesModel::periodosVacacionales)
  *   ptudet     = Determinación del reparto de utilidades de una nómina de PTU (NominaReportesModel::determinacionPtu)
  *   isranual   = Impuesto anual de los empleados: cálculo anual del ISR, a cargo / a favor (NominaReportesModel::isrAnual)
+ *   periodicos = Relaciones de conceptos periódicos: empleados por concepto con cuota, vigencia y último importe (NominaReportesModel::conceptosPeriodicos)
  *   cfdicancel = CFDI cancelados de pagos de nómina, por fecha de cancelación (NominaReportesModel::cfdiCancelados)
  */
 $m = function ($v) { return $v === null || $v === '' ? '' : number_format((float) $v, 2); };
@@ -24,7 +25,7 @@ $h = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); 
 $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
 $formas = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
 $titulos = array('moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
-    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina', 'ptudet' => 'Determinación del reparto de utilidades', 'vacaciones' => 'Períodos vacacionales', 'riesgos' => 'Declaración anual de riesgos de trabajo', 'isranual' => 'Impuesto anual de los empleados');
+    'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina', 'ptudet' => 'Determinación del reparto de utilidades', 'vacaciones' => 'Períodos vacacionales', 'riesgos' => 'Declaración anual de riesgos de trabajo', 'isranual' => 'Impuesto anual de los empleados', 'periodicos' => 'Relaciones de conceptos periódicos');
 $porPeriodo = isset($periodo);
 $o = $opciones; $n = $nomina; $titulo = $titulos[$reporte];
 $porDepto = $o['orden'] === 'departamento';
@@ -77,12 +78,13 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
             <?php if ($reporte === 'incidencias' && $o['tipoInc'] !== '' && isset(NominaReportesModel::$tiposIncidencia[$o['tipoInc']])) { ?><div>Tipo de incidencia: <?php echo $h(NominaReportesModel::$tiposIncidencia[$o['tipoInc']]); ?></div><?php } ?>
             <?php } elseif ($reporte === 'riesgos') { ?><div>Período del 01/01/<?php echo (int) $riesgos['anio']; ?> al 31/12/<?php echo (int) $riesgos['anio']; ?><?php echo $riesgos['todas'] ? ' — todas las empresas con el mismo registro patronal' : ' — solo esta empresa'; ?></div>
             <?php } elseif ($reporte === 'isranual') { ?><div>Ejercicio <?php echo (int) $isrAnual['anio']; ?> (pagos del 01/01 al 31/12)<?php echo $isrAnual['soloAplican'] ? ' — solo empleados con cálculo anual' : ''; ?></div>
+            <?php } elseif ($reporte === 'periodicos') { ?><div>Empleados <?php echo $periodicos['estatus'] === 'A' ? 'activos' : ($periodicos['estatus'] === 'AI' ? 'activos e inactivos' : 'activos, inactivos y bajas'); ?><?php echo $periodicos['suspendidos'] ? ', incluye suspendidos' : ', sin suspendidos'; ?><?php echo $periodicos['vencidos'] ? ' y vigencias terminadas' : ''; ?> — al <?php echo date('d/m/Y'); ?></div>
             <?php } elseif ($reporte === 'vacaciones') { ?><div>Al <?php echo $fe($vacaciones['corte']); ?> — <?php echo $vacaciones['periodos'] > 0 ? ($vacaciones['periodos'] == 1 ? 'el último período' : 'los ' . (int) $vacaciones['periodos'] . ' últimos períodos') : 'todos los períodos'; ?></div>
             <?php } elseif ($reporte === 'ptu') { ?><div>Ejercicio de pago <?php echo (int) $ejercicio; ?> (nóminas de reparto de utilidades)</div>
             <?php } else { ?><div>Nómina <?php echo $h(isset($tipos[$n['tipo']]) ? $tipos[$n['tipo']] : $n['tipo']); ?> <?php echo $h($n['frecuencia']); ?>
                 <?php if ($n['del']) { ?>del <?php echo $fe($n['del']); ?> al <?php echo $fe($n['al']); ?><?php } ?></div><?php } ?>
             <?php if ($grupoTexto) { ?><div><?php echo $h($grupoTexto); ?></div><?php } ?></div>
-        <div style="text-align:right"><?php if (!$porPeriodo && !in_array($reporte, array('ptu', 'vacaciones', 'riesgos', 'isranual'), true)) { ?>Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br><?php } ?>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
+        <div style="text-align:right"><?php if (!$porPeriodo && !in_array($reporte, array('ptu', 'vacaciones', 'riesgos', 'isranual', 'periodicos'), true)) { ?>Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br><?php } ?>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
     </div>
 
 <?php /* =================== DESGLOSE DE MONEDA =================== */ if ($reporte === 'moneda') {
@@ -737,6 +739,54 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
         ISR anual = tarifa anual sobre el total gravado del año; ISR del ejercicio = ISR anual − subsidio causado; diferencia = ISR retenido − ISR del ejercicio
         (si el subsidio es mayor que el ISR, desde 2024 se devuelve lo retenido; antes no había ajuste). No aplica (art. 97 LISR) a quien no trabajó todo el año
         (fecha de ingreso después del 1 de enero o baja antes del 1 de diciembre), con ingresos mayores a $400,000 o que presenta su propia declaración.</div>
+<?php } ?>
+<?php
+/* =================== RELACIONES DE CONCEPTOS PERIÓDICOS =================== */ if ($reporte === 'periodicos') {
+    $CP = $conceptosPer;
+    $cuotaTxt = function ($v, $s) use ($m) {
+        if ($s === '$') return $m($v);
+        $t = rtrim(rtrim(number_format((float) $v, 4), '0'), '.');
+        if ($s === '%') return $t . ' %';
+        if ($s === 'UMA' || $s === 'VSM') return $t . ' ' . $s;
+        return (float) $v == 0 ? 'Fórmula' : $t;
+    };
+    $estTxt = array('B' => 'Baja', 'I' => 'Inactivo');
+    if (!$CP) { ?><div class="nota" style="color:#a00">Ningún empleado tiene <?php echo $o['concepto'] !== '' ? 'ese concepto periódico' : 'conceptos periódicos'; ?><?php echo $grupoTexto ? ' en ' . $h($grupoTexto) : ''; ?>.</div><?php }
+    if (!$o['soloTotales']) { $primero = true;
+        foreach ($CP as $c) { $s = $c['simbolo']; $ah = $c['ahorro']; ?>
+    <div class="grupo<?php echo !$primero && $o['paginaNueva'] ? ' salto' : ''; ?>"><?php echo $h($c['clave'] . ' ' . $c['concepto']); ?> — <?php echo $c['naturaleza'] === 'P' ? 'Percepción' : 'Deducción'; ?><?php echo $ah ? ' de ahorro' : ''; ?> (cuota en <?php echo $h($s); ?>)</div>
+    <table class="chica">
+        <thead><tr><th style="width:55px">Número</th><th>Nombre</th><th>Departamento</th><th class="n">Cuota</th><?php if ($ah) { ?><th class="n">Ahorro empresa</th><?php } ?>
+            <th>Vigencia</th><th>Último pago</th><th class="n">Importe aplicado</th><th>Observaciones</th></tr></thead>
+        <?php foreach ($c['empleados'] as $e) { $obs = array();
+            if ($e['suspendido']) $obs[] = '<b>Suspendido</b>';
+            if ($e['vencido']) $obs[] = 'Vigencia terminada';
+            if (isset($estTxt[$e['estatus']])) $obs[] = $estTxt[$e['estatus']];
+            if ($e['ultFecha'] === null) $obs[] = 'Nunca aplicado'; ?>
+        <tr<?php echo $e['suspendido'] || $e['estatus'] !== 'A' ? ' style="color:#888"' : ''; ?>><td><?php echo $h($e['numero']); ?></td><td><?php echo $h($e['nombre']); ?></td><td><?php echo $h($e['departamento']); ?></td>
+            <td class="n"><?php echo $cuotaTxt($e['cuota'], $s); ?></td><?php if ($ah) { ?><td class="n"><?php echo $m($e['ahorroEmpresa']); ?></td><?php } ?>
+            <td><?php echo $e['vigencia'] ? ($e['vigDel'] ? $fe($e['vigDel']) : '…') . ' – ' . ($e['vigAl'] ? $fe($e['vigAl']) : '…') : 'Indefinida'; ?></td>
+            <td><?php echo $fe($e['ultFecha']); ?></td><td class="n"><?php echo $e['ultImporte'] === null ? '' : $m($e['ultImporte']); ?></td>
+            <td><?php echo implode(', ', $obs); ?></td></tr>
+        <?php } ?>
+        <tr class="tot"><td></td><td colspan="2">Total del concepto (<?php echo (int) $c['n']; ?> empleados<?php echo $c['suspendidos'] ? ', ' . (int) $c['suspendidos'] . ' suspendidos' : ''; ?>)</td>
+            <td class="n"><?php echo $s === '$' ? $m($c['cuota']) : ''; ?></td><?php if ($ah) { ?><td class="n"><?php echo $m($c['ahorroEmpresa']); ?></td><?php } ?>
+            <td></td><td></td><td class="n"><?php echo $m($c['ultimo']); ?></td><td></td></tr>
+    </table>
+    <?php $primero = false; } }
+    if ($CP) { $P = $periodicos; ?>
+    <div class="sec<?php echo !$o['soloTotales'] && $o['paginaNueva'] ? ' salto' : ''; ?>">Resumen por concepto</div>
+    <table class="chica" style="width:auto">
+        <thead><tr><th>Clave</th><th>Concepto</th><th>Tipo</th><th>Cuota en</th><th class="n">Empleados</th><th class="n">Suspendidos</th><th class="n">Total de cuotas ($)</th><th class="n">Total aplicado (último pago)</th></tr></thead>
+        <?php foreach ($CP as $c) { ?><tr><td><?php echo $h($c['clave']); ?></td><td><?php echo $h($c['concepto']); ?></td><td><?php echo $c['naturaleza'] === 'P' ? 'Percepción' : 'Deducción'; ?></td>
+            <td><?php echo $h($c['simbolo']); ?></td><td class="n"><?php echo (int) $c['n']; ?></td><td class="n"><?php echo $c['suspendidos'] ? (int) $c['suspendidos'] : ''; ?></td>
+            <td class="n"><?php echo $c['simbolo'] === '$' ? $m($c['cuota']) : ''; ?></td><td class="n"><?php echo $m($c['ultimo']); ?></td></tr><?php } ?>
+        <tr class="tot"><td colspan="4">Total (<?php echo (int) $P['empleados']; ?> empleados distintos)</td><td class="n"><?php echo (int) $P['asignaciones']; ?></td><td colspan="3"></td></tr>
+    </table>
+    <?php } ?>
+    <div class="nota">Conceptos asignados a cada empleado en Microsip (Crear y cambiar conceptos periódicos). La cuota se interpreta según el concepto: importe fijo ($), porcentaje (%),
+        veces la UMA o por fórmula (la cuota no se usa). "Último pago" e "Importe aplicado" son del pago de nómina más reciente que trae el concepto, para comparar con la cuota
+        (p. ej. el crédito Infonavit de cuota fija es mensual y se descuenta proporcional a la semana). Departamento y filtros son los datos actuales del empleado.</div>
 <?php } ?>
 </div>
 </body></html>

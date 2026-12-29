@@ -544,6 +544,63 @@ class NominaReportesModel extends CI_Model {
             'empleados' => $lista, 'totales' => $tot, 'vacaciones' => array('corte' => $corte, 'periodos' => $nPer));
     }
 
+    /**
+     * Relaciones de conceptos periódicos (Microsip): por concepto, los empleados que lo tienen asignado (CONCEPTOS_EMP) con su cuota
+     * (en $, %, UMA o por fórmula según CONCEPTOS_NO.SIMBOLO_CUOTA), el ahorro de la empresa, la vigencia y si está suspendido;
+     * además lo que se le aplicó en el último pago de nómina que lo trae (para comparar la cuota con el descuento real).
+     * $o: estatus (A | AI | T), concepto ("P|clave" / "R|clave"), suspendidos (incluirlos), vencidos (incluir vigencias ya terminadas).
+     */
+    public function conceptosPeriodicos($empresa, array $o)
+    {
+        $hoy = date('Y-m-d');
+        $w = str_replace('p.', 'e.', self::filtroGrupo($o));
+        $est = isset($o['estatus']) ? $o['estatus'] : 'A';
+        if ($est === 'A') $w .= " AND e.ESTATUS = 'A'"; elseif ($est === 'AI') $w .= " AND e.ESTATUS IN ('A', 'I')";
+        if (!empty($o['concepto']) && preg_match('/^([PR])\|(.+)$/', $o['concepto'], $mc))
+            $w .= " AND c.NATURALEZA = '{$mc[1]}' AND TRIM(c.CLAVE) = '" . str_replace("'", "''", $mc[2]) . "'";
+        if (empty($o['suspendidos'])) $w .= " AND ce.SUSPENDIDO <> 'S'";
+        if (empty($o['vencidos'])) $w .= " AND NOT (ce.VIGENCIA = 'S' AND ce.FECHA_FIN_VIGENCIA < '$hoy')";
+        $rows = $this->oq($empresa, "SELECT ce.CONCEPTO_NO_ID AS CID, TRIM(c.CLAVE) AS CLAVE, c.NOMBRE AS CONCEPTO, c.NATURALEZA AS NAT, c.TIPO AS TIPO, " .
+            "c.SIMBOLO_CUOTA AS SIMB, ce.CUOTA AS CUOTA, ce.AHORRO_EMPRESA AS AHORRO, ce.VIGENCIA AS VIG, ce.FECHA_INI_VIGENCIA AS VINI, " .
+            "ce.FECHA_FIN_VIGENCIA AS VFIN, ce.SUSPENDIDO AS SUSP, TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.ESTATUS AS EST, dp.NOMBRE AS DEPTO, " .
+            "(SELECT FIRST 1 CAST(p.FECHA AS VARCHAR(10)) || '|' || CAST(d.IMPORTE AS VARCHAR(20)) FROM PAGOS_NOMINA_DET d JOIN PAGOS_NOMINA p ON p.PAGO_NOMINA_ID = d.PAGO_NOMINA_ID " .
+            "WHERE p.EMPLEADO_ID = ce.EMPLEADO_ID AND d.CONCEPTO_NO_ID = ce.CONCEPTO_NO_ID ORDER BY p.FECHA DESC, p.PAGO_NOMINA_ID DESC) AS ULT " .
+            "FROM CONCEPTOS_EMP ce JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = ce.CONCEPTO_NO_ID JOIN EMPLEADOS e ON e.EMPLEADO_ID = ce.EMPLEADO_ID " .
+            "LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID WHERE 1 = 1$w");
+        $conceptos = array();
+        foreach ($rows as $r) {
+            $cid = (int) $r['CID'];
+            if (!isset($conceptos[$cid])) $conceptos[$cid] = array('clave' => $r['CLAVE'], 'concepto' => self::t($r['CONCEPTO']), 'naturaleza' => $r['NAT'],
+                'ahorro' => $r['TIPO'] === 'A', 'simbolo' => trim((string) $r['SIMB']) ?: '$', 'empleados' => array(),
+                'n' => 0, 'suspendidos' => 0, 'cuota' => 0, 'ahorroEmpresa' => 0, 'ultimo' => 0);
+            $ult = $r['ULT'] ? explode('|', $r['ULT']) : null;
+            $fin = $r['VIG'] === 'S' ? self::f($r['VFIN']) : null;
+            $x = array('numero' => $r['NUMERO'], 'nombre' => self::t($r['NOMBRE']), 'estatus' => $r['EST'], 'departamento' => self::t($r['DEPTO']),
+                'cuota' => (float) $r['CUOTA'], 'ahorroEmpresa' => (float) $r['AHORRO'], 'vigencia' => $r['VIG'] === 'S',
+                'vigDel' => $r['VIG'] === 'S' ? self::f($r['VINI']) : null, 'vigAl' => $fin, 'vencido' => $fin && $fin < $hoy,
+                'suspendido' => $r['SUSP'] === 'S', 'ultFecha' => $ult ? $ult[0] : null, 'ultImporte' => $ult ? (float) $ult[1] : null);
+            $c = &$conceptos[$cid];
+            $c['empleados'][] = $x; $c['n']++; if ($x['suspendido']) $c['suspendidos']++;
+            $c['cuota'] += $x['cuota']; $c['ahorroEmpresa'] += $x['ahorroEmpresa']; $c['ultimo'] += (float) $x['ultImporte'];
+            unset($c);
+        }
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        foreach ($conceptos as &$c) {
+            usort($c['empleados'], function ($a, $b) use ($ord) {
+                if ($ord === 'departamento') { $k = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($k) return $k; }
+                return $ord === 'nombre' ? strcmp($a['nombre'], $b['nombre']) : strnatcmp($a['numero'], $b['numero']);
+            });
+            foreach (array('cuota', 'ahorroEmpresa', 'ultimo') as $k) $c[$k] = round($c[$k], 2);
+        }
+        unset($c);
+        uasort($conceptos, function ($a, $b) { return strcmp($a['naturaleza'], $b['naturaleza']) ?: strnatcmp($a['clave'], $b['clave']); });   // percepciones primero
+        $nEmp = array(); foreach ($rows as $r) $nEmp[$r['NUMERO']] = true;
+        return array('nomina' => array('id' => 0, 'pago' => $hoy, 'del' => null, 'al' => null, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'empleados' => array(), 'conceptosPer' => array_values($conceptos),
+            'periodicos' => array('estatus' => $est, 'suspendidos' => !empty($o['suspendidos']), 'vencidos' => !empty($o['vencidos']),
+                'asignaciones' => count($rows), 'empleados' => count($nEmp)));
+    }
+
     /** Catálogos del IMSS de las incapacidades por riesgo de trabajo (INCAPACIDADES.TIPO_RIESGO, SECUELA, CONTROL_INCAP). */
     public static $tiposRiesgo = array('1' => 'Accidente de trabajo', '2' => 'Accidente de trayecto', '3' => 'Enfermedad de trabajo');
     public static $secuelas = array('0' => 'Ninguna', '1' => 'Incapacidad temporal', '2' => 'Valuación inicial provisional', '3' => 'Valuación inicial definitiva',
