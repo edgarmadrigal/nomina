@@ -3,6 +3,10 @@ GO
 -- =============================================
 -- Author:      Edgar Madrigal
 -- Modificado:  2026-07-17
+-- AJUSTE 2026-12-29: el lunes de la semana se calcula desde la semana que contiene el 1 de enero
+--     (igual que ActualizaChecadasBiostar / DATEPART(wk) con DATEFIRST 1). Antes se anclaba al
+--     4 de enero (ISO): en 2026 coincidia, pero en 2027 todas las semanas salian corridas una.
+--     La semana 28-dic-2026 al 03-ene-2027 es la semana 1 de 2027.
 --
 --  1) Predicados sargables + OPTION (RECOMPILE).
 --  2) Fechas de la semana, incapacidades y vacaciones se calculan UNA vez
@@ -192,8 +196,8 @@ CROSS APPLY (
     SELECT MondayTarget = DATEADD(
         WEEK, a.NoSemana - 1,
         DATEADD(DAY,
-            1 - ((DATEPART(WEEKDAY, DATEFROMPARTS(a.anio,1,4)) + @@DATEFIRST - 2) % 7 + 1),
-            DATEFROMPARTS(a.anio,1,4)
+            1 - ((DATEPART(WEEKDAY, DATEFROMPARTS(a.anio,1,1)) + @@DATEFIRST - 2) % 7 + 1),
+            DATEFROMPARTS(a.anio,1,1)
         )
     )
 ) m;
@@ -1056,8 +1060,8 @@ CROSS APPLY (
             WEEK, @NoSemana - 1,
             DATEADD(
                 DAY,
-                1 - ((DATEPART(WEEKDAY, DATEFROMPARTS(@anio,1,4)) + @@DATEFIRST - 2) % 7 + 1),
-                DATEFROMPARTS(@anio,1,4)
+                1 - ((DATEPART(WEEKDAY, DATEFROMPARTS(@anio,1,1)) + @@DATEFIRST - 2) % 7 + 1),
+                DATEFROMPARTS(@anio,1,1)
             )
         )
 ) m
@@ -1165,7 +1169,7 @@ IF @esTorreon = 1
 BEGIN
     DECLARE @HorasJornadaTorreon INT = 8;
     DECLARE @DomingoSemana DATE = DATEADD(DAY, 6, DATEADD(WEEK, @NoSemana - 1,
-            DATEADD(DAY, 1 - ((DATEPART(WEEKDAY, DATEFROMPARTS(@anio,1,4)) + @@DATEFIRST - 2) % 7 + 1), DATEFROMPARTS(@anio,1,4))));
+            DATEADD(DAY, 1 - ((DATEPART(WEEKDAY, DATEFROMPARTS(@anio,1,1)) + @@DATEFIRST - 2) % 7 + 1), DATEFROMPARTS(@anio,1,1))));
     INSERT INTO #FaltasTorreon (Numero, Texto)
     SELECT t.Numero,
            RIGHT('00' + CAST(mm.minutos / (@HorasJornadaTorreon * 60) AS VARCHAR(3)), 2)

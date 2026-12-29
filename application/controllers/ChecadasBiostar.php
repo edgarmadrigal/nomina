@@ -121,18 +121,25 @@ private function procesarTorreon($grupo, $NoSemana, $anio, $departamento, $puest
     return [['Exito' => (bool) $ok, 'YaProcesado' => false, 'Mensaje' => trim($msg) ?: 'No se procesó ninguna planta.']];
 }
 /**
- * La semana a procesar debe existir en ese año (1 a 52 o 53, semanas ISO como el SP) y no puede
- * ser posterior a la semana actual. Antes se procesó por error la "semana 111063" (un número de
- * empleado escrito en No Semana) y salía en el Inicio como semana del año 4154.
+ * La semana a procesar debe existir en ese año (1 a 52 o 53) y no puede ser posterior a la semana
+ * actual. Antes se procesó por error la "semana 111063" (un número de empleado escrito en No Semana)
+ * y salía en el Inicio como semana del año 4154.
+ * AJUSTE 2026-12-29: misma numeración que los SP (semana 1 = la que contiene el 1 de enero; la que
+ * cruza de año es solo la 1 del año nuevo), ver helpers/semana_helper.php. Antes aquí era ISO.
  */
 private function semanaInvalida($NoSemana, $anio)
 {
     if ($NoSemana === null || !ctype_digit((string) $NoSemana)) return 'Escribe el número de semana (1 a 53).';
     if ($anio === null || !ctype_digit((string) $anio) || (int) $anio < 2000 || (int) $anio > 2100) return 'Elige un año válido.';
+    $this->load->helper('semana');
     $mx = new DateTimeZone('America/Mexico_City');   // php.ini trae Europe/Berlin
-    $semanas = (int) (new DateTime($anio . '-12-28', $mx))->format('W');
-    if ((int) $NoSemana < 1 || (int) $NoSemana > $semanas) return 'El año ' . $anio . ' tiene ' . $semanas . ' semanas; la semana ' . $NoSemana . ' no existe.';
-    $lunes = (new DateTime('now', $mx))->setISODate((int) $anio, (int) $NoSemana)->setTime(0, 0);
+    $semanas = semana_max($anio);
+    if ((int) $NoSemana < 1 || (int) $NoSemana > $semanas) {
+        $sig = semana_lunes((int) $anio + 1, 1);
+        return 'El año ' . $anio . ' tiene ' . $semanas . ' semanas; la semana ' . $NoSemana . ' no existe.'
+             . ((int) $NoSemana === $semanas + 1 ? ' La semana del ' . $sig->format('d/m/Y') . ' es la semana 1 de ' . ((int) $anio + 1) . '.' : '');
+    }
+    $lunes = semana_lunes($anio, $NoSemana);
     $hoy = (new DateTime('now', $mx))->setTime(0, 0);
     if ($lunes > $hoy) return 'La semana ' . $NoSemana . ' de ' . $anio . ' empieza el ' . $lunes->format('d/m/Y') . ': todavía no se puede procesar una semana posterior a la actual.';
     return null;
@@ -395,7 +402,7 @@ public function ultimoProceso()
         $lista = implode(',', array_map('intval', $plantas));
 
         $mx = new DateTimeZone('America/Mexico_City');
-        $lunes = (new DateTime('now', $mx))->setISODate((int) $anio, (int) $NoSemana)->setTime(0, 0);
+        $lunes = semana_lunes($anio, $NoSemana);   // misma numeración que los SP (helpers/semana_helper.php)
         $domingo = (clone $lunes)->modify('+6 days');
         $desde = $lunes->format('Y-m-d');
         $hasta = (clone $lunes)->modify('+7 days')->format('Y-m-d');
@@ -539,7 +546,7 @@ public function ultimoProceso()
         sort($plantas);
 
         $mx = new DateTimeZone('America/Mexico_City');
-        $lunes = (new DateTime('now', $mx))->setISODate((int) $anio, (int) $NoSemana)->setTime(0, 0);
+        $lunes = semana_lunes($anio, $NoSemana);   // misma numeración que los SP (helpers/semana_helper.php)
         $hoy = (new DateTime('now', $mx))->format('Y-m-d');
         $fechas = array();
         for ($i = 0; $i < 7; $i++) $fechas[] = (clone $lunes)->modify("+$i days")->format('Y-m-d');

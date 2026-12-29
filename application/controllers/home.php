@@ -31,12 +31,15 @@ class Home extends CI_Controller {
 	 * Año y número de semana actuales, con la MISMA numeración que usan los SPs
 	 * (SET DATEFIRST 1, la semana empieza en lunes). Lo usan los reportes para
 	 * poner por defecto la semana actual (assets/js/semanaActual.js).
+	 * AJUSTE 2026-12-29: la semana que cruza de año es la semana 1 del año nuevo
+	 * (antes DATEPART daba "53" del año anterior). Ver helpers/semana_helper.php.
 	 */
 	public function semanaActual(){
-		$this->db->simple_query("SET DATEFIRST 1");
-		$row = $this->db->query("SELECT DATEPART(year, GETDATE()) AS anio, DATEPART(week, GETDATE()) AS semana")->row();
+		$this->load->helper('semana');
+		$row = $this->db->query("SELECT CONVERT(VARCHAR(10), GETDATE(), 120) AS hoy")->row();   // fecha del servidor SQL
+		$s = semana_de($row->hoy);
 		$this->output->set_content_type('application/json')
-			->set_output(json_encode(array('anio' => (int) $row->anio, 'semana' => (int) $row->semana)));
+			->set_output(json_encode(array('anio' => $s['anio'], 'semana' => $s['semana'])));
 	}
 
 	/** Imagen del captcha del login. */
