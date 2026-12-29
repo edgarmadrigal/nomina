@@ -146,8 +146,27 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
     table.mse-t td.n, table.mse-t th.n { text-align: right; }
     table.mse-t tr.gris td { color: #8a8a8a; }
     .mse-vacio { color: #888; padding: 20px; text-align: center; }
-    #msElemento .modal-body table td { padding: 2px 8px; font-size: 13px; }
-    #msElemento .modal-body table td:first-child { color: #555; width: 40%; }
+    .mse-cuerpo.auto { height: auto; min-height: 240px; max-height: 500px; }
+    .mse-gen { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
+    .mse-gen .mse-et { width: 128px; }
+    /* Ventanas de diálogo (Período, Datos para la impresión) con el mismo marco de Microsip */
+    .ms-dlg .modal-content, html.modo-nocturno .ms-dlg .modal-content { background: #f0f0f0 !important; color: #000 !important; border: 1px solid #7a7a7a; border-radius: 0;
+        font-family: 'Segoe UI', Tahoma, Arial, sans-serif; font-size: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+    .ms-dlg .modal-header { background: #fff !important; color: #444 !important; border-bottom: 1px solid #d6d6d6; border-radius: 0; padding: 6px 4px 6px 10px !important; align-items: center; }
+    .ms-dlg .modal-header .modal-title { font-size: 13px; font-weight: normal; color: #444; }
+    .ms-dlg .modal-header .modal-title:before { content: '\f02f'; font-family: FontAwesome; color: #c0392b; margin-right: 7px; }
+    #msPeriodo.ms-dlg .modal-header .modal-title:before { content: '\f073'; }
+    .ms-dlg .modal-header .close { margin: 0 0 0 auto; padding: 0; width: 34px; height: 24px; opacity: 1; color: #333 !important; text-shadow: none; font-weight: normal; font-size: 20px; line-height: 22px; }
+    .ms-dlg .modal-header .close:hover { background: #e81123; color: #fff !important; }
+    .ms-dlg .modal-body { background: #f0f0f0 !important; color: #000; }
+    .ms-dlg fieldset { border-color: #c8c8c8 !important; background: transparent; }
+    .ms-dlg .form-control { border-radius: 0; border-color: #b7b7b7; background: #fff; color: #000; font-size: 12px; }
+    .ms-dlg .modal-footer { background: #f0f0f0; border-top: 0; }
+    .ms-dlg .modal-footer .btn { border-radius: 0; border: 1px solid #adadad; background: linear-gradient(#fdfdfd, #e5e5e5); color: #000; padding: 2px 16px; font-size: 12px; box-shadow: none; }
+    .ms-dlg .modal-footer .btn-primary { border-color: #0078d7; box-shadow: inset 0 0 0 1px #0078d7; }
+    .ms-dlg .modal-footer .btn:hover { background: #e5f1fb; border-color: #0078d7; }
+    html.modo-nocturno .ms-dlg div, html.modo-nocturno .ms-dlg span, html.modo-nocturno .ms-dlg label, html.modo-nocturno .ms-dlg legend, html.modo-nocturno .ms-dlg small,
+    html.modo-nocturno .ms-dlg b, html.modo-nocturno .ms-dlg h6 { color: inherit; }
 </style>
 <div class="page-wrapper">
     <div class="container-fluid" style="padding-top: 8px;">
@@ -227,7 +246,7 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
     </div>
 </div>
 
-<div class="modal fade" id="msPeriodo" tabindex="-1" role="dialog">
+<div class="modal fade ms-dlg" id="msPeriodo" tabindex="-1" role="dialog">
     <div class="modal-dialog modal-sm" role="document"><div class="modal-content">
         <div class="modal-header py-2"><h6 class="modal-title">Período de la vista</h6><button type="button" class="close" data-dismiss="modal">&times;</button></div>
         <div class="modal-body">
@@ -235,13 +254,6 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
             <label class="mb-0">Al</label><input type="date" class="form-control form-control-sm" id="msHasta">
         </div>
         <div class="modal-footer py-2"><button class="btn btn-primary btn-sm" id="msPeriodoOk">Aceptar</button><button class="btn btn-secondary btn-sm" data-dismiss="modal">Cancelar</button></div>
-    </div></div>
-</div>
-<div class="modal fade" id="msElemento" tabindex="-1" role="dialog">
-    <div class="modal-dialog" role="document"><div class="modal-content">
-        <div class="modal-header py-2"><h6 class="modal-title" id="msElementoTitulo"></h6><button type="button" class="close" data-dismiss="modal">&times;</button></div>
-        <div class="modal-body" style="max-height:65vh; overflow:auto;"></div>
-        <div class="modal-footer py-2"><small class="text-muted mr-auto">Solo consulta: se edita en Microsip mientras no se reemplace.</small><button class="btn btn-secondary btn-sm" data-dismiss="modal">Cerrar</button></div>
     </div></div>
 </div>
 <div class="modal fade" id="msEmpleado" tabindex="-1" role="dialog">
@@ -262,12 +274,12 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
         <div class="mse-pie"><small id="mseAudit"></small><button data-dismiss="modal">Cerrar</button></div>
     </div></div>
 </div>
-<div class="modal fade" id="msReporte" tabindex="-1" role="dialog">
+<div class="modal fade ms-dlg" id="msReporte" tabindex="-1" role="dialog">
     <div class="modal-dialog" role="document" style="max-width:620px"><div class="modal-content" style="font-family:Tahoma,'Segoe UI',Arial; font-size:12px;">
-        <div class="modal-header py-2" style="background:linear-gradient(#3d7bd9,#1f5bbf); color:#fff;"><h6 class="modal-title" id="msRepTitulo"></h6>
-            <button type="button" class="close text-white" data-dismiss="modal">&times;</button></div>
+        <div class="modal-header py-2"><h6 class="modal-title" id="msRepTitulo"></h6>
+            <button type="button" class="close" data-dismiss="modal">&times;</button></div>
         <form id="msRepForm" method="post" action="NominaEntorno/reporte" target="_blank">
-        <div class="modal-body" style="background:#f4f6fa">
+        <div class="modal-body">
             <input type="hidden" name="empresa"><input type="hidden" name="reporte"><input type="hidden" name="grupoTexto">
             <fieldset class="border p-2 mb-2" id="msRepNomFs"><legend class="w-auto px-1 mb-0" style="font-size:12px">Nómina</legend>
                 <select name="nomina" id="msRepNomina" class="form-control form-control-sm"></select></fieldset>
