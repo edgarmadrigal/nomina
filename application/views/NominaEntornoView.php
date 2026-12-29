@@ -16,7 +16,7 @@ $herramientas = array('Preferencias de la empresa', 'Período de trabajo', '-', 
 // Lo que ya existe en el sistema
 $repHechos = array('Listado de la nómina' => 'listado', 'Listado de la nómina tabular' => 'tabular', 'Desglose de moneda' => 'moneda',
     'Relación de pagos de nómina' => 'pagos', 'Relaciones de la nómina' => 'relaciones',
-    'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro', 'Incidencias' => 'incidencias', 'PTU del ejercicio' => 'ptu', 'Empleados' => 'empleados', 'CFDI cancelados de pagos de nómina' => 'cfdicancel', 'Determinación del reparto de utilidades' => 'ptudet', 'Períodos vacacionales' => 'vacaciones', 'Declaración anual de riesgos de trabajo' => 'riesgos', 'Impuesto anual de los empleados' => 'isranual', 'Relaciones de conceptos periódicos' => 'periodicos');
+    'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro', 'Incidencias' => 'incidencias', 'PTU del ejercicio' => 'ptu', 'Empleados' => 'empleados', 'CFDI cancelados de pagos de nómina' => 'cfdicancel', 'Determinación del reparto de utilidades' => 'ptudet', 'Períodos vacacionales' => 'vacaciones', 'Declaración anual de riesgos de trabajo' => 'riesgos', 'Impuesto anual de los empleados' => 'isranual', 'Relaciones de conceptos periódicos' => 'periodicos', 'Simulación de cambio de sueldos' => 'simsueldos');
 $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de la empresa' => 'NominaCatalogos');
 ?>
 <style>
@@ -221,6 +221,17 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <select name="estatusCp" class="form-control form-control-sm" style="width:auto"><option value="A">Activos</option><option value="AI">Activos e inactivos</option><option value="T">Todos (incluye bajas)</option></select>
                     <label class="mb-0"><input type="checkbox" name="suspendidosCp" value="1" checked> Incluir los suspendidos</label>
                     <label class="mb-0"><input type="checkbox" name="vencidosCp" value="1"> Incluir los de vigencia terminada</label></div>
+                <div class="mb-2" data-rep="simsueldos">
+                    <div class="d-flex align-items-center flex-wrap mb-1" style="gap:6px 10px"><span>Aumento:</span>
+                        <select name="tipoSim" id="msSimTipo" class="form-control form-control-sm" style="width:auto"><option value="P">Porcentaje (%)</option><option value="I">Importe diario ($)</option><option value="M">Llevar al salario mínimo</option></select>
+                        <input type="number" name="valorSim" id="msSimValor" step="0.01" min="0" class="form-control form-control-sm" style="width:110px" placeholder="%"></div>
+                    <div class="d-flex align-items-center flex-wrap mb-1" style="gap:6px 10px"><span>Garantizar salario diario mínimo de $</span>
+                        <input type="number" name="minimoSim" step="0.01" min="0" class="form-control form-control-sm" style="width:110px" placeholder="0 = no">
+                        <span>Aplicar sólo a quien gana hasta $</span><input type="number" name="topeSim" step="0.01" min="0" class="form-control form-control-sm" style="width:110px" placeholder="0 = a todos"></div>
+                    <div class="d-flex align-items-center flex-wrap" style="gap:6px 10px"><span>Redondeo:</span>
+                        <select name="redondeoSim" class="form-control form-control-sm" style="width:auto"><option value="c">A centavos</option><option value="p">Al peso más cercano</option><option value="s">Al peso superior</option></select>
+                        <span>Empleados:</span><select name="estatusSim" class="form-control form-control-sm" style="width:auto"><option value="A">Activos</option><option value="AI">Activos e inactivos</option></select></div>
+                    <div class="text-muted" style="font-size:11px;margin-top:3px">Solo simula: no cambia ningún salario en Microsip.</div></div>
                 <div class="d-flex align-items-center flex-wrap mb-2" data-rep="isranual" style="gap:6px 10px"><span>Ejercicio:</span><select name="anioIa" class="form-control form-control-sm" style="width:auto"><?php for ($y = (int) date('Y'); $y >= (int) date('Y') - 6; $y--) { ?><option value="<?php echo $y; ?>"><?php echo $y; ?></option><?php } ?></select>
                     <label class="mb-0"><input type="checkbox" name="soloAplican" value="1"> Sólo los empleados con cálculo anual</label></div>
                 <div class="d-flex align-items-center flex-wrap mb-2" data-rep="riesgos" style="gap:6px 10px"><span>Año:</span><select name="anioRt" class="form-control form-control-sm" style="width:auto"><?php for ($y = (int) date('Y'); $y >= (int) date('Y') - 6; $y--) { ?><option value="<?php echo $y; ?>"<?php echo $y === (int) date('Y') - 1 ? ' selected' : ''; ?>><?php echo $y; ?></option><?php } ?></select>
@@ -237,10 +248,10 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="conceptos" value="1" checked> Conceptos</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="moneda" value="1"> Desglose de moneda</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="obligaciones" value="1"> Obligaciones patronales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual periodicos"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual periodicos"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual periodicos simsueldos"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual periodicos simsueldos"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
                 </div>
-                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu empleados cfdicancel ptudet vacaciones isranual periodicos"><span class="mr-2">Orden del reporte:</span>
+                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu empleados cfdicancel ptudet vacaciones isranual periodicos simsueldos"><span class="mr-2">Orden del reporte:</span>
                     <select name="orden" id="msRepOrden" class="form-control form-control-sm" style="width:auto">
                         <option value="numero">Por número</option><option value="nombre">Por nombre</option><option value="departamento">Por departamento</option>
                         <option value="cuenta">Por cuenta bancaria (cheques y transferencias)</option></select></div>

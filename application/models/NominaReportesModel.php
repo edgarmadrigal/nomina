@@ -601,6 +601,96 @@ class NominaReportesModel extends CI_Model {
                 'asignaciones' => count($rows), 'empleados' => count($nEmp)));
     }
 
+    /**
+     * Simulación de cambio de sueldos (Microsip): qué pasaría con el salario diario, por hora e integrado de cada empleado con un aumento,
+     * sin cambiar nada en Microsip. El integrado se simula como lo calcula Microsip: SD × (1 + PCTJE_INTEG / 100) + la parte variable que ya
+     * trae (SALARIO_INTEG actual − SD actual × factor), con tope de 25 UMA (UMA vigente de SALARIOS_MIN, zona U).
+     * $o: tipoSim (P porcentaje | I importe diario | M llevar al mínimo), valorSim, minimoSim (garantizar al menos ese salario diario; 0 = no),
+     *     topeSim (aplicar solo a quienes ganan hasta ese salario diario; 0 = a todos), redondeoSim (c centavos | p al peso | s al peso superior),
+     *     estatus (A | AI), grupo/valor, orden.
+     */
+    public function simulacionSueldos($empresa, array $o)
+    {
+        $tipo = isset($o['tipoSim']) && in_array($o['tipoSim'], array('P', 'I', 'M'), true) ? $o['tipoSim'] : 'P';
+        $valor = isset($o['valorSim']) ? max(0, (float) $o['valorSim']) : 0;
+        $minimo = isset($o['minimoSim']) ? max(0, (float) $o['minimoSim']) : 0;
+        if ($tipo === 'M') { $minimo = max($minimo, $valor); }
+        $tope = isset($o['topeSim']) ? max(0, (float) $o['topeSim']) : 0;
+        $red = isset($o['redondeoSim']) && in_array($o['redondeoSim'], array('c', 'p', 's'), true) ? $o['redondeoSim'] : 'c';
+        $w = str_replace('p.', 'e.', self::filtroGrupo($o));
+        $est = isset($o['estatus']) && $o['estatus'] === 'AI' ? 'AI' : 'A';
+        $w .= $est === 'AI' ? " AND e.ESTATUS IN ('A', 'I')" : " AND e.ESTATUS = 'A'";
+        // Salarios mínimos y UMA vigentes (el último registro de cada zona)
+        $vig = array();
+        foreach ($this->oq($empresa, "SELECT s.ZONA AS Z, s.FECHA_VIGENCIA AS F, s.SALARIO_DIARIO AS SD FROM SALARIOS_MIN s ORDER BY s.ZONA, s.FECHA_VIGENCIA") as $r)
+            $vig[trim($r['Z'])] = array('fecha' => self::f($r['F']), 'sd' => (float) $r['SD']);
+        $uma = isset($vig['U']) ? $vig['U'] : null;
+        $topeSdi = $uma ? round(25 * $uma['sd'], 2) : 0;
+        $rows = $this->oq($empresa, "SELECT TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.ESTATUS AS EST, e.SALARIO_DIARIO AS SD, e.SALARIO_HORA AS SH, " .
+            "e.SALARIO_INTEG AS SDI, e.PCTJE_INTEG AS PCT, e.TIPO_SALARIO AS TS, e.ZONA_SALMIN AS ZONA, dp.NOMBRE AS DEPTO, pu.NOMBRE AS PUESTO FROM EMPLEADOS e " .
+            "LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID LEFT JOIN PUESTOS_NO pu ON pu.PUESTO_NO_ID = e.PUESTO_NO_ID WHERE 1 = 1$w");
+        $redondea = function ($v) use ($red) {
+            if ($red === 'p') return round($v);
+            if ($red === 's') return ceil(round($v, 2));
+            return round($v, 2);
+        };
+        $tiposSal = array('0' => 'Fijo', '1' => 'Variable', '2' => 'Mixto');
+        $lista = array(); $deptos = array();
+        $tot = array('empleados' => 0, 'conAumento' => 0, 'alMinimo' => 0, 'topados' => 0, 'bajoMinimo' => 0, 'sd' => 0, 'sdNuevo' => 0, 'sdi' => 0, 'sdiNuevo' => 0);
+        foreach ($rows as $r) {
+            $sd = (float) $r['SD']; $sdi = (float) $r['SDI']; $pct = (float) $r['PCT'];
+            $factor = 1 + $pct / 100;
+            $variable = max(0, round($sdi - round($sd * $factor, 2), 2));
+            $obs = array(); $nuevo = $sd;
+            $aplica = $tope <= 0 || $sd <= $tope + 0.004;
+            if ($aplica && $tipo === 'P' && $valor > 0) $nuevo = $redondea($sd * (1 + $valor / 100));
+            elseif ($aplica && $tipo === 'I' && $valor > 0) $nuevo = $redondea($sd + $valor);
+            if ($minimo > 0 && $nuevo < $minimo - 0.004) { $nuevo = $minimo; $obs[] = 'Al mínimo'; $tot['alMinimo']++; }
+            if (!$aplica && $nuevo == $sd) $obs[] = 'Fuera del tope';
+            $zona = trim((string) $r['ZONA']);
+            $minZona = isset($vig[$zona]) ? $vig[$zona]['sd'] : null;
+            if ($minZona && $nuevo < $minZona - 0.004) { $obs[] = 'Menor al mínimo vigente'; $tot['bajoMinimo']++; }
+            $sdiNuevo = round(round($nuevo * $factor, 2) + $variable, 2);
+            if ($topeSdi && $sdiNuevo > $topeSdi) { $sdiNuevo = $topeSdi; $obs[] = 'SDI topado (25 UMA)'; $tot['topados']++; }
+            // Salario por hora: misma proporción que tiene hoy (SD / horas de la jornada)
+            $sh = (float) $r['SH'];
+            $shNuevo = $sd > 0 && $sh > 0 ? round($nuevo * $sh / $sd, 2) : 0;
+            $aum = round($nuevo - $sd, 2);
+            $x = array('numero' => $r['NUMERO'], 'nombre' => self::t($r['NOMBRE']), 'estatus' => $r['EST'], 'departamento' => self::t($r['DEPTO']),
+                'puesto' => self::t($r['PUESTO']), 'tipoSalario' => isset($tiposSal[(string) $r['TS']]) ? $tiposSal[(string) $r['TS']] : '',
+                'sd' => $sd, 'sdNuevo' => $nuevo, 'aumento' => $aum, 'pctAumento' => $sd > 0 ? round($aum / $sd * 100, 2) : 0,
+                'sh' => $sh, 'shNuevo' => $shNuevo, 'pctInteg' => $pct, 'variable' => $variable, 'sdi' => $sdi, 'sdiNuevo' => $sdiNuevo,
+                'mensual' => round($aum * 30.4, 2), 'anual' => round($aum * 365, 2), 'obs' => $obs);
+            $lista[] = $x;
+            $tot['empleados']++; if ($aum > 0) $tot['conAumento']++;
+            foreach (array('sd', 'sdNuevo', 'sdi', 'sdiNuevo') as $k) $tot[$k] += $x[$k];
+            $dk = (string) $x['departamento'];
+            if (!isset($deptos[$dk])) $deptos[$dk] = array('departamento' => $dk, 'empleados' => 0, 'conAumento' => 0, 'sd' => 0, 'sdNuevo' => 0, 'sdi' => 0, 'sdiNuevo' => 0);
+            $deptos[$dk]['empleados']++; if ($aum > 0) $deptos[$dk]['conAumento']++;
+            foreach (array('sd', 'sdNuevo', 'sdi', 'sdiNuevo') as $k) $deptos[$dk][$k] += $x[$k];
+        }
+        foreach (array('sd', 'sdNuevo', 'sdi', 'sdiNuevo') as $k) $tot[$k] = round($tot[$k], 2);
+        $tot['aumento'] = round($tot['sdNuevo'] - $tot['sd'], 2);
+        $tot['mensual'] = round($tot['aumento'] * 30.4, 2); $tot['anual'] = round($tot['aumento'] * 365, 2);
+        $tot['pctAumento'] = $tot['sd'] > 0 ? round($tot['aumento'] / $tot['sd'] * 100, 2) : 0;
+        foreach ($deptos as &$dp) {
+            foreach (array('sd', 'sdNuevo', 'sdi', 'sdiNuevo') as $k) $dp[$k] = round($dp[$k], 2);
+            $dp['aumento'] = round($dp['sdNuevo'] - $dp['sd'], 2); $dp['mensual'] = round($dp['aumento'] * 30.4, 2); $dp['anual'] = round($dp['aumento'] * 365, 2);
+        }
+        unset($dp);
+        ksort($deptos, SORT_NATURAL | SORT_FLAG_CASE);
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($lista, function ($a, $b) use ($ord) {
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            return $ord === 'nombre' ? strcmp($a['nombre'], $b['nombre']) : strnatcmp($a['numero'], $b['numero']);
+        });
+        $minGeneral = null; foreach (array('A', 'B', 'C') as $z) if (isset($vig[$z])) { $minGeneral = $vig[$z]; break; }
+        return array('nomina' => array('id' => 0, 'pago' => date('Y-m-d'), 'del' => null, 'al' => null, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'empleados' => array(), 'simEmpleados' => $lista, 'simDeptos' => array_values($deptos), 'simTotales' => $tot,
+            'simulacion' => array('tipo' => $tipo, 'valor' => $valor, 'minimo' => $minimo, 'tope' => $tope, 'redondeo' => $red, 'estatus' => $est,
+                'uma' => $uma, 'topeSdi' => $topeSdi, 'minimoVigente' => $minGeneral));
+    }
+
     /** Catálogos del IMSS de las incapacidades por riesgo de trabajo (INCAPACIDADES.TIPO_RIESGO, SECUELA, CONTROL_INCAP). */
     public static $tiposRiesgo = array('1' => 'Accidente de trabajo', '2' => 'Accidente de trayecto', '3' => 'Enfermedad de trabajo');
     public static $secuelas = array('0' => 'Ninguna', '1' => 'Incapacidad temporal', '2' => 'Valuación inicial provisional', '3' => 'Valuación inicial definitiva',

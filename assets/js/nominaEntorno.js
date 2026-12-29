@@ -163,11 +163,11 @@ $(function () {
     /* ---------- reportes (Datos para la impresión) ---------- */
     var repOpc = {}, REPORTES = { listado: 'Listado de la nómina', tabular: 'Listado de la nómina tabular', moneda: 'Desglose de moneda',
         pagos: 'Relación de pagos de nómina', relaciones: 'Relaciones de la nómina', aguinaldo: 'Determinación de los días de aguinaldo',
-        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados', incidencias: 'Incidencias', ptu: 'PTU del ejercicio', empleados: 'Empleados', cfdicancel: 'CFDI cancelados de pagos de nómina', ptudet: 'Determinación del reparto de utilidades', vacaciones: 'Períodos vacacionales', riesgos: 'Declaración anual de riesgos de trabajo', isranual: 'Impuesto anual de los empleados', periodicos: 'Relaciones de conceptos periódicos' };
+        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados', incidencias: 'Incidencias', ptu: 'PTU del ejercicio', empleados: 'Empleados', cfdicancel: 'CFDI cancelados de pagos de nómina', ptudet: 'Determinación del reparto de utilidades', vacaciones: 'Períodos vacacionales', riesgos: 'Declaración anual de riesgos de trabajo', isranual: 'Impuesto anual de los empleados', periodicos: 'Relaciones de conceptos periódicos', simsueldos: 'Simulación de cambio de sueldos' };
     var POR_EJERCICIO = { ptu: 'R' };   // por año de pago de las nóminas de ese tipo (como Microsip)
     var POR_PERIODO = { impuestos: 1, subsidio: 1, auxiliares: 1, ahorro: 1, incidencias: 1, cfdicancel: 1 };   // por rango de fechas (de pago o de la incidencia), no por una nómina
     var CUALQUIER_ANIO = { incidencias: 1, cfdicancel: 1 };   // período que puede abarcar varios años
-    var SIN_NOMINA = { empleados: 1, vacaciones: 1, riesgos: 1, isranual: 1, periodicos: 1 };   // del catálogo de empleados, no de una nómina
+    var SIN_NOMINA = { empleados: 1, vacaciones: 1, riesgos: 1, isranual: 1, periodicos: 1, simsueldos: 1 };   // del catálogo de empleados, no de una nómina
     var EXCEL = { tabular: 1, empleados: 1 };   // se descargan como Excel
     var TIPO_REPORTE = { aguinaldo: 'A', ptudet: 'R' };   // reportes que solo aplican a un tipo de nómina (como Microsip)
     var TIPO_NOM = ETIQ.tiponom;
@@ -237,7 +237,14 @@ $(function () {
     $('input[name="grupo"], #msRepAgrupa').on('change', llenarValor);
     $('#msReporte input[name="unConcepto"]').on('change', function () { $('#msRepConcepto').prop('disabled', !this.checked); });
     $('#msRepAgrupa').on('focus click', function () { $('input[name="grupo"][value="agrupados"]').prop('checked', true); llenarValor(); });
+    // Simulación de cambio de sueldos: el valor es %, $ por día o el nuevo salario mínimo
+    $('#msSimTipo').on('change', function () { $('#msSimValor').attr('placeholder', { P: '%', I: '$ por día', M: 'Nuevo mínimo $' }[this.value]); });
     $('#msRepForm').on('submit', function () {
+        if ($('#msRepForm [name="reporte"]').val() === 'simsueldos') {
+            var v = parseFloat($('#msSimValor').val()) || 0, mn = parseFloat($('#msRepForm [name="minimoSim"]').val()) || 0;
+            if (v <= 0 && mn <= 0) { aviso('Simulación de cambio de sueldos', $('#msSimTipo').val() === 'M' ? 'Escribe el nuevo salario mínimo diario.' : 'Escribe el aumento (o un salario mínimo a garantizar).', 'info'); return false; }
+            if ($('#msSimTipo').val() === 'P' && v > 100) { aviso('Simulación de cambio de sueldos', 'El porcentaje de aumento parece muy alto (' + v + ' %). Revísalo.', 'info'); return false; }
+        }
         if (!$('#msRepPeriodo').hasClass('ms-oculto')) {
             var d1 = $('#msRepDel').val(), d2 = $('#msRepAl').val();
             if (!d1 || !d2) { aviso('Período', 'Indica las dos fechas del período.', 'info'); return false; }
