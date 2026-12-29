@@ -99,7 +99,7 @@ class NominaEntorno extends CI_Controller {
 
     /**
      * Vista previa / impresión de un reporte (se abre en otra pestaña) o su archivo de Excel.
-     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro|incidencias|ptu|empleados|cfdicancel|ptudet|vacaciones|riesgos|isranual|periodicos|simsueldos|relperiodo|ctrvenc|ctremp|viaticos|cfdiviat|xmlcfdi|pctinteg), nomina (o del/al para impuestos, subsidio, auxiliares, ahorro, incidencias y cfdicancel; ejercicio para ptu; nada para empleados), tipoInc, estatusEmp, particulares, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
+     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro|incidencias|ptu|empleados|cfdicancel|ptudet|vacaciones|riesgos|isranual|periodicos|simsueldos|relperiodo|ctrvenc|ctremp|viaticos|cfdiviat|xmlcfdi|pctinteg|idse), nomina (o del/al para impuestos, subsidio, auxiliares, ahorro, incidencias y cfdicancel; ejercicio para ptu; nada para empleados), tipoInc, estatusEmp, particulares, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
      */
     public function reporte()
     {
@@ -107,7 +107,7 @@ class NominaEntorno extends CI_Controller {
         $p = $this->input->post();
         $empresa = (int) $p['empresa'];
         if (!$this->empresaPermitida($empresa)) { echo '<p style="font-family:Tahoma;color:#a00">No tienes permiso para esa empresa.</p>'; return; }
-        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias', 'ptu', 'empleados', 'cfdicancel', 'ptudet', 'vacaciones', 'riesgos', 'isranual', 'periodicos', 'simsueldos', 'relperiodo', 'ctrvenc', 'ctremp', 'viaticos', 'cfdiviat', 'xmlcfdi', 'pctinteg'), true) ? $p['reporte'] : 'listado';
+        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias', 'ptu', 'empleados', 'cfdicancel', 'ptudet', 'vacaciones', 'riesgos', 'isranual', 'periodicos', 'simsueldos', 'relperiodo', 'ctrvenc', 'ctremp', 'viaticos', 'cfdiviat', 'xmlcfdi', 'pctinteg', 'idse'), true) ? $p['reporte'] : 'listado';
         $si = function ($k) use ($p) { return !empty($p[$k]) && $p[$k] !== '0'; };
         $soloListado = $reporte === 'listado';
         $o = array('grupo' => isset($p['grupo']) ? $p['grupo'] : 'todos', 'valor' => isset($p['valor']) ? $p['valor'] : '',
@@ -161,6 +161,9 @@ class NominaEntorno extends CI_Controller {
                 $d = $this->NominaReportesModel->periodosVacacionales($empresa, $o);
             } elseif ($reporte === 'ptudet') {
                 $d = $this->NominaReportesModel->determinacionPtu($empresa, (int) $p['nomina'], $o);
+            } elseif ($reporte === 'idse') {
+                foreach (array('idseAltas', 'idseBajas', 'idseMod') as $k) $o[$k] = $si($k);
+                $d = $this->NominaReportesModel->idse($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
             } elseif ($reporte === 'pctinteg') {
                 $o['estatus'] = isset($p['estatusPi']) && $p['estatusPi'] === 'AI' ? 'AI' : 'A';
                 $o['corte'] = $this->fecha(isset($p['cortePi']) ? $p['cortePi'] : '') ?: date('Y-m-d');
@@ -197,7 +200,9 @@ class NominaEntorno extends CI_Controller {
         $empresaNombre = '';
         foreach ($this->NominaModel->empresas() as $e) if ((int) $e['id'] === $empresa) $empresaNombre = $e['nombre'];
         $d['empresa'] = $empresaNombre; $d['opciones'] = $o; $d['grupoTexto'] = isset($p['grupoTexto']) ? $p['grupoTexto'] : '';
+        if ($reporte === 'idse' && $si('descargarIdse')) { $this->descargarIdse($d); return; }
         if ($reporte === 'xmlcfdi') { $this->descargarCfdi($d); return; }
+        $d['postOriginal'] = $p;
         if ($reporte === 'tabular') { $this->listadoTabular($d); return; }
         if ($reporte === 'empleados') { $this->empleadosExcel($d); return; }
         if ($reporte === 'listado') { $this->load->view('NominaReporteListadoView', $d); return; }
@@ -206,6 +211,25 @@ class NominaEntorno extends CI_Controller {
         if ($reporte === 'pagos' && $o['orden'] === 'cuenta')   // como Microsip: por cuenta bancaria solo entran cheques y transferencias
             $d['empleados'] = array_values(array_filter($d['empleados'], function ($e) { return in_array($e['formaPago'], array('C', 'T'), true); }));
         $this->load->view('NominaReporteRelacionView', $d);
+    }
+
+    /** Exportar información para el IDSE: archivo DISPMAG (ANSI, CRLF) por registro patronal; con varios registros, un ZIP con uno por registro. */
+    private function descargarIdse(array $d)
+    {
+        $porReg = array();
+        foreach ($d['idse'] as $x) $porReg[$x['registro'] !== '' ? $x['registro'] : 'SIN_REGISTRO'][] = $x['linea'];
+        $per = $d['periodo']['del'] . ' al ' . $d['periodo']['al'];
+        if (!$porReg) { echo '<p style="font-family:Tahoma;color:#a00">No hay movimientos en el período.</p>'; return; }
+        $archivos = array();
+        foreach ($porReg as $reg => $lineas)
+            $archivos['IDSE ' . $reg . ' ' . $per . '.txt'] = iconv('UTF-8', 'Windows-1252//TRANSLIT', implode("\r\n", $lineas) . "\r\n");
+        if (count($archivos) === 1) {
+            $n = key($archivos);
+            $this->output->set_content_type('text/plain', 'windows-1252')->set_header('Content-Disposition: attachment; filename="' . $n . '"')->set_output(current($archivos));
+            return;
+        }
+        $zip = $this->zip($archivos);
+        $this->output->set_content_type('application/zip')->set_header('Content-Disposition: attachment; filename="IDSE ' . $per . '.zip"')->set_output($zip);
     }
 
     /** Exportar comprobantes fiscales digitales: ZIP con los XML timbrados (bytes originales) y un índice CSV. */

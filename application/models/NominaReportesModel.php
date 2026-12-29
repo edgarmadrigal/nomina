@@ -1307,6 +1307,103 @@ class NominaReportesModel extends CI_Model {
             'intOpc' => array('corte' => $corte, 'estatus' => $est, 'soloCambios' => !empty($o['soloCambios']), 'uma' => $uma, 'topeSdi' => $topeSdi, 'totales' => $tot));
     }
 
+    /** Causas de baja del IMSS (como las guarda Microsip en INCIDENCIAS.CAUSA_BAJA). */
+    public static $causasBajaImss = array('1' => 'Término de contrato', '2' => 'Separación voluntaria', '3' => 'Abandono de empleo', '4' => 'Defunción',
+        '5' => 'Clausura', '6' => 'Otras', '7' => 'Ausentismo', '8' => 'Rescisión de contrato', '9' => 'Jubilación', 'A' => 'Pensión');
+
+    /**
+     * Exportar información para el IDSE (herramienta de Microsip): los movimientos afiliatorios de INCIDENCIAS en el período con el formato
+     * DISPMAG del IMSS (renglones de 168 posiciones): reingresos/altas (08), modificaciones de salario (07) y bajas (02); el cambio de registro
+     * patronal sale como baja en el registro anterior y reingreso en el nuevo. SBC = salario integrado de la incidencia, tope 25 UMA a la fecha.
+     * $o: idseAltas, idseBajas, idseMod (incluir cada tipo), grupo/valor, orden. Regresa movimientos con su renglón y sus avisos.
+     */
+    public function idse($empresa, $del, $al, array $o)
+    {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $del) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $al)) throw new Exception('Indica el período (fechas).');
+        if ($del > $al) list($del, $al) = array($al, $del);
+        $tipos = array();
+        if (!empty($o['idseAltas'])) { $tipos[] = 'I'; $tipos[] = 'R'; }
+        if (!empty($o['idseBajas'])) $tipos[] = 'B';
+        if (!empty($o['idseMod'])) $tipos[] = 'S';
+        if (!empty($o['idseAltas']) || !empty($o['idseBajas'])) $tipos[] = 'P';
+        if (!$tipos) throw new Exception('Elige al menos un tipo de movimiento.');
+        $w = str_replace('p.', 'e.', self::filtroGrupo($o));
+        $umas = array();
+        foreach ($this->oq($empresa, "SELECT s.FECHA_VIGENCIA AS F, s.SALARIO_DIARIO AS SD FROM SALARIOS_MIN s WHERE s.ZONA = 'U' ORDER BY s.FECHA_VIGENCIA") as $r) $umas[self::f($r['F'])] = (float) $r['SD'];
+        $regs = array();
+        foreach ($this->oq($empresa, "SELECT REG_PATRONAL_ID AS ID, NUM_REG_PATRONAL AS R, NUM_GUIA AS G FROM REG_PATRONALES") as $r)
+            $regs[(int) $r['ID']] = array('registro' => strtoupper(trim((string) $r['R'])), 'guia' => trim((string) $r['G']));
+        $rows = $this->oq($empresa, "SELECT i.INCIDENCIA_ID AS ID, i.TIPO AS TIPO, i.FECHA AS FECHA, i.SALARIO_INTEG AS SDI, i.TIPO_SALARIO AS TS, i.CAUSA_BAJA AS CAUSA, " .
+            "i.REG_PATRONAL_ID AS REG, i.NUEVO_REG_PATRONAL_ID AS NREG, i.FORMA_EMITIDA AS EMIT, TRIM(e.NUMERO) AS NUMERO, e.APELLIDO_PATERNO AS AP, e.APELLIDO_MATERNO AS AM, " .
+            "e.NOMBRES AS NOM, e.REG_IMSS AS NSS, e.CURP AS CURP, e.UNIDAD_MEDICA AS UMF, e.CONTRATO AS CONTRATO, e.TIPO_SALARIO AS TSE, e.DIAS_HRS_JSR AS JSR, dp.NOMBRE AS DEPTO " .
+            "FROM INCIDENCIAS i JOIN EMPLEADOS e ON e.EMPLEADO_ID = i.EMPLEADO_ID LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID " .
+            "WHERE i.FECHA BETWEEN '$del' AND '$al' AND i.TIPO IN ('" . implode("','", $tipos) . "')$w");
+        $limpia = function ($t, $n) {   // mayúsculas sin acentos (la Ñ se conserva), a lo ancho del campo
+            $t = strtoupper(strtr(self::t((string) $t), array('á' => 'A', 'é' => 'E', 'í' => 'I', 'ó' => 'O', 'ú' => 'U', 'ü' => 'U', 'Á' => 'A', 'É' => 'E', 'Í' => 'I',
+                'Ó' => 'O', 'Ú' => 'U', 'Ü' => 'U', 'ñ' => 'Ñ', '.' => ' ', ',' => ' ', '/' => ' ', "'" => ' ')));
+            $t = trim(preg_replace('/\s+/', ' ', preg_replace('/[^A-Z0-9Ñ ]/u', ' ', $t)));
+            $t = mb_substr($t, 0, $n, 'UTF-8');
+            return $t . str_repeat(' ', $n - mb_strlen($t, 'UTF-8'));
+        };
+        $lista = array(); $nombresMov = array('08' => 'Reingreso', '07' => 'Modificación de salario', '02' => 'Baja');
+        foreach ($rows as $r) {
+            $fecha = self::f($r['FECHA']); $tipo = self::t($r['TIPO']);
+            $uma = 0; foreach ($umas as $f => $v) if ($f <= $fecha) $uma = $v;
+            $sdi = round((float) $r['SDI'], 2); $topado = $uma && $sdi > round(25 * $uma, 2);
+            $sbc = $topado ? round(25 * $uma, 2) : $sdi;
+            $nss = preg_replace('/\D/', '', (string) $r['NSS']); $curp = strtoupper(trim((string) $r['CURP'])); $umf = preg_replace('/\D/', '', (string) $r['UMF']);
+            $ts = trim((string) ($r['TS'] !== null && $r['TS'] !== '' ? $r['TS'] : $r['TSE']));
+            $base = array('numero' => $r['NUMERO'], 'nombre' => trim(self::t($r['AP']) . ' ' . self::t($r['AM']) . ' ' . self::t($r['NOM'])), 'departamento' => self::t($r['DEPTO']),
+                'fecha' => $fecha, 'nss' => $nss, 'curp' => $curp, 'umf' => $umf, 'sbc' => $sbc, 'topado' => $topado, 'emitido' => $r['EMIT'] === 'S',
+                'causa' => self::t($r['CAUSA']), 'incidencia' => $tipo);
+            $movs = array();
+            if ($tipo === 'B') $movs[] = array('02', (int) $r['REG']);
+            elseif ($tipo === 'S') $movs[] = array('07', (int) $r['REG']);
+            elseif ($tipo === 'P') { if (!empty($o['idseBajas'])) $movs[] = array('02', (int) $r['REG']); if (!empty($o['idseAltas'])) $movs[] = array('08', (int) ($r['NREG'] ?: $r['REG'])); }
+            else $movs[] = array('08', (int) $r['REG']);
+            foreach ($movs as $mv) {
+                list($cm, $rid) = $mv;
+                $reg = isset($regs[$rid]) ? $regs[$rid] : array('registro' => '', 'guia' => '');
+                $av = array();
+                if (strlen($reg['registro']) !== 11) $av[] = 'Registro patronal inválido';
+                if (strlen($nss) !== 11) $av[] = 'NSS inválido';
+                if ($cm !== '02' && strlen($curp) !== 18) $av[] = 'CURP inválida';
+                if ($cm === '08' && $umf === '') $av[] = 'Sin unidad de medicina familiar';
+                if ($cm !== '02' && $sbc <= 0) $av[] = 'Sin salario integrado';
+                if ($cm === '02' && $base['causa'] === '' && $tipo === 'B') $av[] = 'Sin causa de baja';
+                $causa = $tipo === 'P' ? '6' : (string) $base['causa'];
+                $nom = $limpia($r['AP'], 27) . $limpia($r['AM'], 27) . $limpia($r['NOM'], 27);
+                $fdmy = substr($fecha, 8, 2) . substr($fecha, 5, 2) . substr($fecha, 0, 4);
+                $guia = str_pad(substr(preg_replace('/\D/', '', $reg['guia']), 0, 5), 5, '0', STR_PAD_LEFT);
+                $clave = str_pad(substr($limpia($r['NUMERO'], 10), 0, 10), 10);
+                $reg11 = str_pad(substr($reg['registro'], 0, 11), 11); $nss11 = str_pad(substr($nss, 0, 11), 11);
+                if ($cm === '02') {
+                    $lin = $reg11 . $nss11 . $nom . str_repeat('0', 15) . $fdmy . str_repeat(' ', 5) . '02' . $guia . $clave . substr($causa . ' ', 0, 1) . str_repeat(' ', 18) . '9';
+                } else {
+                    $sal = str_pad((string) (int) round($sbc * 100), 6, '0', STR_PAD_LEFT);
+                    $tt = trim((string) $r['CONTRATO']) === 'P' ? '1' : '2';
+                    $tsal = in_array($ts, array('0', '1', '2'), true) ? $ts : '0';
+                    $j = (int) round((float) $r['JSR']); $jsr = $j >= 1 && $j <= 5 ? (string) $j : ($j > 5 ? '6' : '0');
+                    $mid = $cm === '08' ? str_pad(substr($umf, 0, 3), 3, '0', STR_PAD_LEFT) . '  ' : str_repeat(' ', 5);
+                    $lin = $reg11 . $nss11 . $nom . $sal . str_repeat(' ', 6) . $tt . $tsal . $jsr . $fdmy . $mid . $cm . $guia . $clave . ' ' . str_pad(substr($curp, 0, 18), 18) . '9';
+                }
+                if (mb_strlen($lin, 'UTF-8') !== 168) $av[] = 'Renglón de ' . mb_strlen($lin, 'UTF-8') . ' posiciones';
+                $lista[] = $base + array('movimiento' => $cm, 'movimientoNombre' => $nombresMov[$cm] . ($tipo === 'P' ? ' (cambio de registro)' : ''),
+                    'registro' => $reg['registro'], 'linea' => $lin, 'avisos' => $av, 'causaNombre' => $cm === '02' ? (isset(self::$causasBajaImss[$causa]) ? $causa . ' ' . self::$causasBajaImss[$causa] : $causa) : '');
+            }
+        }
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($lista, function ($a, $b) use ($ord) {
+            $c = strcmp($a['registro'], $b['registro']); if ($c) return $c;
+            $c = strcmp($a['fecha'], $b['fecha']); if ($c) return $c;
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            $c = $ord === 'nombre' ? strcmp($a['nombre'], $b['nombre']) : strnatcmp($a['numero'], $b['numero']);
+            return $c ?: strcmp($b['movimiento'], $a['movimiento']);   // la baja (02) antes del reingreso (08)
+        });
+        return array('nomina' => array('id' => 0, 'pago' => $al, 'del' => $del, 'al' => $al, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'periodo' => array('del' => $del, 'al' => $al), 'empleados' => array(), 'idse' => $lista);
+    }
+
     public static $estatusEmpleado = array('A' => 'Activo', 'I' => 'Inactivo', 'B' => 'Baja');
     public static $estadosCiviles = array('S' => 'Soltero(a)', 'C' => 'Casado(a)', 'D' => 'Divorciado(a)', 'V' => 'Viudo(a)', 'U' => 'Unión libre');
     public static $formasPago = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');

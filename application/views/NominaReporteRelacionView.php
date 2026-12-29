@@ -21,6 +21,7 @@
  *   ctrvenc    = Contratos LFT vencidos (último contrato de cada empleado) / ctremp = Contratos LFT de los empleados (NominaReportesModel::contratosLft)
  *   viaticos   = Viáticos: entregas, comprobaciones y saldo por comprobar (NominaReportesModel::viaticos) / cfdiviat = CFDI cancelados de viáticos (::cfdiViaticos)
  *   pctinteg   = Actualizar porcentajes de integración (vista previa): % nuevo por antigüedad y SDI (NominaReportesModel::porcentajesIntegracion)
+ *   idse       = Exportar información para el IDSE: movimientos afiliatorios y archivo DISPMAG (NominaReportesModel::idse)
  *   cfdicancel = CFDI cancelados de pagos de nómina, por fecha de cancelación (NominaReportesModel::cfdiCancelados)
  */
 $m = function ($v) { return $v === null || $v === '' ? '' : number_format((float) $v, 2); };
@@ -29,7 +30,7 @@ $fe = function ($v) { return $v ? date('d/m/Y', strtotime($v)) : ''; };
 $h = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); };
 $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
 $formas = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
-$titulos = array('pctinteg' => 'Actualizar porcentajes de integración (vista previa)', 'viaticos' => 'Viáticos', 'cfdiviat' => 'CFDI cancelados de viáticos', 'ctrvenc' => 'Contratos LFT vencidos', 'ctremp' => 'Contratos LFT de los empleados', 'relperiodo' => 'Relaciones de nómina', 'simsueldos' => 'Simulación de cambio de sueldos', 'moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
+$titulos = array('idse' => 'Exportar información para el IDSE', 'pctinteg' => 'Actualizar porcentajes de integración (vista previa)', 'viaticos' => 'Viáticos', 'cfdiviat' => 'CFDI cancelados de viáticos', 'ctrvenc' => 'Contratos LFT vencidos', 'ctremp' => 'Contratos LFT de los empleados', 'relperiodo' => 'Relaciones de nómina', 'simsueldos' => 'Simulación de cambio de sueldos', 'moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
     'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina', 'ptudet' => 'Determinación del reparto de utilidades', 'vacaciones' => 'Períodos vacacionales', 'riesgos' => 'Declaración anual de riesgos de trabajo', 'isranual' => 'Impuesto anual de los empleados', 'periodicos' => 'Relaciones de conceptos periódicos');
 $porPeriodo = isset($periodo);
 $o = $opciones; $n = $nomina; $titulo = $titulos[$reporte];
@@ -79,7 +80,7 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     <div class="enc">
         <div><div class="emp"><?php echo $h($empresa); ?></div>
             <div class="tit"><?php echo $h($titulo); ?></div>
-            <?php if ($porPeriodo) { ?><div>Período del <?php echo $fe($periodo['del']); ?> al <?php echo $fe($periodo['al']); ?> (<?php echo $reporte === 'incidencias' ? 'fecha de la incidencia' : ($reporte === 'cfdicancel' || $reporte === 'cfdiviat' ? 'fecha de cancelación' : ($reporte === 'viaticos' ? 'fecha del viático' : 'fecha de pago')); ?>)</div>
+            <?php if ($porPeriodo) { ?><div>Período del <?php echo $fe($periodo['del']); ?> al <?php echo $fe($periodo['al']); ?> (<?php echo $reporte === 'incidencias' ? 'fecha de la incidencia' : ($reporte === 'cfdicancel' || $reporte === 'cfdiviat' ? 'fecha de cancelación' : ($reporte === 'viaticos' ? 'fecha del viático' : ($reporte === 'idse' ? 'fecha del movimiento' : 'fecha de pago'))); ?>)</div>
             <?php if ($reporte === 'incidencias' && $o['tipoInc'] !== '' && isset(NominaReportesModel::$tiposIncidencia[$o['tipoInc']])) { ?><div>Tipo de incidencia: <?php echo $h(NominaReportesModel::$tiposIncidencia[$o['tipoInc']]); ?></div><?php } ?>
             <?php } elseif ($reporte === 'riesgos') { ?><div>Período del 01/01/<?php echo (int) $riesgos['anio']; ?> al 31/12/<?php echo (int) $riesgos['anio']; ?><?php echo $riesgos['todas'] ? ' — todas las empresas con el mismo registro patronal' : ' — solo esta empresa'; ?></div>
             <?php } elseif ($reporte === 'isranual') { ?><div>Ejercicio <?php echo (int) $isrAnual['anio']; ?> (pagos del 01/01 al 31/12)<?php echo $isrAnual['soloAplican'] ? ' — solo empleados con cálculo anual' : ''; ?></div>
@@ -979,6 +980,39 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
         + la parte variable que ya trae<?php echo $IO['uma'] ? ', con tope de 25 UMA ($' . number_format($IO['topeSdi'], 2) . ')' : ''; ?>. "Le corresponde desde" es el aniversario en que el empleado entró al renglón de la tabla
         que le toca (si la tabla se cambió después, como con la reforma de vacaciones de 2023, cuenta desde ese cambio); el aviso de modificación al IMSS va dentro de los 5 días hábiles siguientes. Para aplicarlo, en Microsip:
         Herramientas &gt; Actualizar porcentajes de integración.</div>
+<?php } ?>
+<?php /* =================== EXPORTAR INFORMACIÓN PARA EL IDSE (lista) =================== */ if ($reporte === 'idse') {
+    $IL = $idse; $conAviso = 0; $porMov = array(); $regsIdse = array();
+    foreach ($IL as $x) { if ($x['avisos']) $conAviso++; $porMov[$x['movimientoNombre']] = (isset($porMov[$x['movimientoNombre']]) ? $porMov[$x['movimientoNombre']] : 0) + 1; $regsIdse[$x['registro']] = true; }
+    if (!$IL) { ?><div class="nota" style="color:#a00">No hay movimientos afiliatorios en el período<?php echo $grupoTexto ? ' en ' . $h($grupoTexto) : ''; ?>.</div><?php }
+    if ($IL) { ?>
+    <form method="post" action="<?php echo site_url('NominaEntorno/reporte'); ?>" style="margin:4px 0 10px">
+        <?php foreach ($postOriginal as $k => $v) if (!is_array($v) && $k !== 'vistaIdse') { ?><input type="hidden" name="<?php echo $h($k); ?>" value="<?php echo $h($v); ?>"><?php } ?>
+        <input type="hidden" name="descargarIdse" value="1">
+        <button type="submit" style="font-family:Tahoma;font-size:12px">&#11015; Descargar archivo para el IDSE<?php echo count($regsIdse) > 1 ? ' (ZIP, uno por registro patronal)' : ''; ?></button>
+        <?php if ($conAviso) { ?><span style="color:#a00;margin-left:8px"><?php echo $conAviso; ?> movimiento(s) con avisos: corrígelos en Microsip o el IDSE los rechazará.</span><?php } ?>
+    </form>
+    <?php if (!$o['soloTotales']) { $reg = null; ?>
+    <table class="chica">
+        <thead><tr><th>Fecha</th><th style="width:55px">Número</th><th>Nombre</th><th>NSS</th><th>CURP</th><th>Movimiento</th><th class="n">SBC</th><th>UMF</th><th>Causa de baja</th><th>Avisos</th></tr></thead>
+        <?php foreach ($IL as $x) { if ($reg !== $x['registro']) { $reg = $x['registro']; ?><tr><td colspan="10" class="grupo">Registro patronal: <?php echo $h($reg !== '' ? $reg : '(sin registro)'); ?></td></tr><?php } ?>
+        <tr><td><?php echo $fe($x['fecha']); ?></td><td><?php echo $h($x['numero']); ?></td><td><?php echo $h($x['nombre']); ?></td><td><?php echo $h($x['nss']); ?></td><td><?php echo $h($x['curp']); ?></td>
+            <td><?php echo $h($x['movimiento'] . ' ' . $x['movimientoNombre']); ?></td><td class="n"><?php echo $x['movimiento'] === '02' ? '' : $m($x['sbc']) . ($x['topado'] ? '*' : ''); ?></td>
+            <td><?php echo $x['movimiento'] === '08' ? $h($x['umf']) : ''; ?></td><td><?php echo $h($x['causaNombre']); ?></td><td style="color:#a00"><?php echo $h(implode(', ', $x['avisos'])); ?></td></tr>
+        <?php } ?>
+    </table>
+    <?php } ?>
+    <div class="sec">Resumen</div>
+    <table class="chica" style="width:auto">
+        <?php foreach ($porMov as $k => $n) { ?><tr><td><?php echo $h($k); ?></td><td class="n"><?php echo (int) $n; ?></td></tr><?php } ?>
+        <tr class="tot"><td>Total de movimientos</td><td class="n"><?php echo count($IL); ?></td></tr>
+        <?php if ($conAviso) { ?><tr><td style="color:#a00">Con avisos</td><td class="n" style="color:#a00"><?php echo $conAviso; ?></td></tr><?php } ?>
+    </table>
+    <?php } ?>
+    <div class="nota">Movimientos afiliatorios capturados en Microsip con fecha en el período: altas y reingresos (08), modificaciones de salario (07) y bajas (02); el cambio de registro
+        patronal sale como baja en el anterior y reingreso en el nuevo. SBC = salario integrado del movimiento (* = topado a 25 UMA). El archivo sigue el formato DISPMAG del IMSS
+        (168 posiciones por renglón, ANSI): <b>todavía no se ha comparado con un archivo generado por Microsip</b>, revísalo con el IDSE antes de enviarlo. Nombres en mayúsculas
+        y sin acentos; el tipo de trabajador sale permanente (1) si el contrato es de planta y eventual (2) si no.</div>
 <?php } ?>
 </div>
 </body></html>
