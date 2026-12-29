@@ -19,6 +19,7 @@
  *   relperiodo = Relaciones de nómina (otros): por concepto, lo pagado a cada empleado en un período de fechas de pago (NominaReportesModel::relacionesPeriodo)
  *   simsueldos = Simulación de cambio de sueldos: nuevo salario diario, por hora e integrado con un aumento (NominaReportesModel::simulacionSueldos)
  *   ctrvenc    = Contratos LFT vencidos (último contrato de cada empleado) / ctremp = Contratos LFT de los empleados (NominaReportesModel::contratosLft)
+ *   viaticos   = Viáticos: entregas, comprobaciones y saldo por comprobar (NominaReportesModel::viaticos) / cfdiviat = CFDI cancelados de viáticos (::cfdiViaticos)
  *   cfdicancel = CFDI cancelados de pagos de nómina, por fecha de cancelación (NominaReportesModel::cfdiCancelados)
  */
 $m = function ($v) { return $v === null || $v === '' ? '' : number_format((float) $v, 2); };
@@ -27,7 +28,7 @@ $fe = function ($v) { return $v ? date('d/m/Y', strtotime($v)) : ''; };
 $h = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); };
 $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
 $formas = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
-$titulos = array('ctrvenc' => 'Contratos LFT vencidos', 'ctremp' => 'Contratos LFT de los empleados', 'relperiodo' => 'Relaciones de nómina', 'simsueldos' => 'Simulación de cambio de sueldos', 'moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
+$titulos = array('viaticos' => 'Viáticos', 'cfdiviat' => 'CFDI cancelados de viáticos', 'ctrvenc' => 'Contratos LFT vencidos', 'ctremp' => 'Contratos LFT de los empleados', 'relperiodo' => 'Relaciones de nómina', 'simsueldos' => 'Simulación de cambio de sueldos', 'moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
     'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina', 'ptudet' => 'Determinación del reparto de utilidades', 'vacaciones' => 'Períodos vacacionales', 'riesgos' => 'Declaración anual de riesgos de trabajo', 'isranual' => 'Impuesto anual de los empleados', 'periodicos' => 'Relaciones de conceptos periódicos');
 $porPeriodo = isset($periodo);
 $o = $opciones; $n = $nomina; $titulo = $titulos[$reporte];
@@ -77,7 +78,7 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     <div class="enc">
         <div><div class="emp"><?php echo $h($empresa); ?></div>
             <div class="tit"><?php echo $h($titulo); ?></div>
-            <?php if ($porPeriodo) { ?><div>Período del <?php echo $fe($periodo['del']); ?> al <?php echo $fe($periodo['al']); ?> (<?php echo $reporte === 'incidencias' ? 'fecha de la incidencia' : ($reporte === 'cfdicancel' ? 'fecha de cancelación' : 'fecha de pago'); ?>)</div>
+            <?php if ($porPeriodo) { ?><div>Período del <?php echo $fe($periodo['del']); ?> al <?php echo $fe($periodo['al']); ?> (<?php echo $reporte === 'incidencias' ? 'fecha de la incidencia' : ($reporte === 'cfdicancel' || $reporte === 'cfdiviat' ? 'fecha de cancelación' : ($reporte === 'viaticos' ? 'fecha del viático' : 'fecha de pago')); ?>)</div>
             <?php if ($reporte === 'incidencias' && $o['tipoInc'] !== '' && isset(NominaReportesModel::$tiposIncidencia[$o['tipoInc']])) { ?><div>Tipo de incidencia: <?php echo $h(NominaReportesModel::$tiposIncidencia[$o['tipoInc']]); ?></div><?php } ?>
             <?php } elseif ($reporte === 'riesgos') { ?><div>Período del 01/01/<?php echo (int) $riesgos['anio']; ?> al 31/12/<?php echo (int) $riesgos['anio']; ?><?php echo $riesgos['todas'] ? ' — todas las empresas con el mismo registro patronal' : ' — solo esta empresa'; ?></div>
             <?php } elseif ($reporte === 'isranual') { ?><div>Ejercicio <?php echo (int) $isrAnual['anio']; ?> (pagos del 01/01 al 31/12)<?php echo $isrAnual['soloAplican'] ? ' — solo empleados con cálculo anual' : ''; ?></div>
@@ -884,6 +885,59 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
         ? 'Solo se toma el último contrato de cada empleado y solo los de tiempo determinado (obra, temporada, prueba, capacitación inicial, tiempo determinado): si ya tiene un contrato más reciente, el anterior no aparece como vencido.'
         : 'Se listan todos los contratos de cada empleado, del más antiguo al más reciente; los de tiempo indeterminado no tienen fecha de fin.'; ?>
         Días = duración del contrato contando el día de inicio y el de fin; los días restantes se cuentan a partir del <?php echo $fe($CL['corte']); ?>.</div>
+<?php } ?>
+<?php /* =================== VIÁTICOS =================== */ if ($reporte === 'viaticos') {
+    $VL = $viaticos; $VT = $viaTotales; $EV = NominaReportesModel::$estatusViatico; $MV = NominaReportesModel::$movtosViatico; $CV = NominaReportesModel::$comprobacionesViatico;
+    if (!$VL) { ?><div class="nota" style="color:#a00">No hay viáticos en el período<?php echo $grupoTexto ? ' en ' . $h($grupoTexto) : ''; ?>.</div><?php }
+    $gruposVia = array();
+    foreach ($VL as $v) $gruposVia[$porDepto ? (string) $v['departamento'] : ''][] = $v;
+    if ($VL && !$o['soloTotales']) { $primero = true;
+        foreach ($gruposVia as $g => $lista) {
+            if ($porDepto) { ?><div class="grupo<?php echo !$primero && $o['paginaNueva'] ? ' salto' : ''; ?>">Departamento: <?php echo $h($g !== '' ? $g : '(sin departamento)'); ?></div><?php } ?>
+    <table class="chica">
+        <thead><tr><th style="width:70px">Fecha</th><th style="width:55px">Número</th><th>Nombre</th><th>Descripción</th><th>Estatus</th><th class="n">Entregado</th><th class="n">Comprobado</th><th class="n">Por comprobar</th></tr></thead>
+        <?php $tg = array('entregado' => 0, 'comprobado' => 0, 'saldo' => 0); foreach ($lista as $v) { foreach ($tg as $k => $x) $tg[$k] += $v[$k]; ?>
+        <tr class="fila"><td><?php echo $fe($v['fecha']); ?></td><td><?php echo $h($v['numero']); ?></td><td><?php echo $h($v['nombre']); ?></td>
+            <td><?php echo $h($v['descripcion']); ?><?php echo $v['uuid'] ? '<br><span style="color:#555">UUID ' . $h($v['uuid']) . '</span>' : ''; ?></td>
+            <td><?php echo $h(isset($EV[$v['estatus']]) ? $EV[$v['estatus']] : $v['estatus']); ?></td>
+            <td class="n"><?php echo $m($v['entregado']); ?></td><td class="n"><?php echo $m($v['comprobado']); ?></td><td class="n"><b><?php echo $m($v['saldo']); ?></b></td></tr>
+        <?php foreach ($v['movimientos'] as $d) { ?>
+        <tr style="color:#444"><td></td><td></td><td style="padding-left:16px"><?php echo $fe($d['fecha']); ?> <?php echo $h(isset($MV[$d['tipo']]) ? $MV[$d['tipo']] : $d['tipo']); ?><?php echo $d['comprobacion'] !== '' ? ' — ' . $h(isset($CV[$d['comprobacion']]) ? $CV[$d['comprobacion']] : $d['comprobacion']) : ''; ?></td>
+            <td><?php echo $h(trim($d['referencia'] . ' ' . $d['observaciones'])); ?><?php echo $d['cfdi'] ? ' (en CFDI)' : ''; ?></td><td></td>
+            <td class="n"><?php echo $d['tipo'] === 'E' ? $m($d['importe']) : ''; ?></td><td class="n"><?php echo $d['tipo'] !== 'E' ? $m($d['importe']) : ''; ?></td><td></td></tr>
+        <?php } } ?>
+        <tr class="tot"><td></td><td></td><td colspan="3"><?php echo $porDepto ? 'Total del departamento' : 'Total'; ?> (<?php echo count($lista); ?> viáticos)</td>
+            <td class="n"><?php echo $m($tg['entregado']); ?></td><td class="n"><?php echo $m($tg['comprobado']); ?></td><td class="n"><?php echo $m($tg['saldo']); ?></td></tr>
+    </table>
+    <?php $primero = false; } }
+    if ($VL) { ?>
+    <div class="sec<?php echo !$o['soloTotales'] && $o['paginaNueva'] ? ' salto' : ''; ?>">Resumen</div>
+    <table class="chica" style="width:auto">
+        <tr><td>Viáticos</td><td class="n"><?php echo (int) $VT['n']; ?></td></tr>
+        <tr><td>Entregado</td><td class="n"><?php echo $m($VT['entregado']); ?></td></tr>
+        <?php foreach ($VT['porComprobacion'] as $k => $imp) { ?><tr><td style="padding-left:14px">Comprobado: <?php echo $h(isset($CV[$k]) ? $CV[$k] : ($k === '-' ? 'sin tipo' : $k)); ?></td><td class="n"><?php echo $m($imp); ?></td></tr><?php } ?>
+        <tr class="tot"><td>Por comprobar</td><td class="n"><?php echo $m($VT['saldo']); ?></td></tr>
+    </table>
+    <?php } ?>
+    <div class="nota">Viáticos capturados en Microsip con fecha dentro del período. Entregado = movimientos de entrega; comprobado = comprobaciones (facturas, devoluciones,
+        descuentos o reembolsos); por comprobar = entregado − comprobado. El UUID es el del CFDI de la entrega.</div>
+<?php } ?>
+<?php /* =================== CFDI CANCELADOS DE VIÁTICOS =================== */ if ($reporte === 'cfdiviat') {
+    $CVL = $cfdiViat; $CVT = $cfdiViatTot;
+    if (!$CVL) { ?><div class="nota" style="color:#a00">No hay CFDI de viáticos cancelados en el período<?php echo $grupoTexto ? ' en ' . $h($grupoTexto) : ''; ?>.</div><?php }
+    if ($CVL && !$o['soloTotales']) { ?>
+    <table class="chica">
+        <thead><tr><th style="width:70px">Fecha</th><th style="width:55px">Número</th><th>Nombre</th><th>RFC</th><th>Cancelación de</th><th>Descripción</th><th>UUID</th><th>Timbrado</th><th class="n">Importe</th></tr></thead>
+        <?php $dep = null; foreach ($CVL as $c) {
+            if ($porDepto && $dep !== $c['departamento']) { $dep = $c['departamento']; ?><tr><td colspan="9" class="grupo">Departamento: <?php echo $h($dep !== '' ? $dep : '(sin departamento)'); ?></td></tr><?php } ?>
+        <tr><td><?php echo $fe($c['fecha']); ?></td><td><?php echo $h($c['numero']); ?></td><td><?php echo $h($c['nombre']); ?></td><td><?php echo $h($c['rfc']); ?></td>
+            <td><?php echo $c['tipo'] === 'E' ? 'Entrega' : ($c['tipo'] === 'C' ? 'Comprobación' : $h($c['tipo'])); ?></td><td><?php echo $h($c['descripcion']); ?></td>
+            <td><?php echo $h($c['uuid']); ?></td><td><?php echo $fe($c['timbrado']); ?></td><td class="n"><?php echo $m($c['importe']); ?></td></tr>
+        <?php } ?>
+        <tr class="tot"><td></td><td colspan="7">Total (<?php echo (int) $CVT['n']; ?> cancelaciones)</td><td class="n"><?php echo $m($CVT['importe']); ?></td></tr>
+    </table>
+    <?php } elseif ($CVL) { ?><div class="sec">Resumen</div><div><?php echo (int) $CVT['n']; ?> cancelaciones por <?php echo $m($CVT['importe']); ?></div><?php } ?>
+    <div class="nota">Cancelaciones de entregas o comprobaciones de viáticos registradas en Microsip con fecha dentro del período, con el UUID del timbre cancelado.</div>
 <?php } ?>
 </div>
 </body></html>

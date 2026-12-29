@@ -99,7 +99,7 @@ class NominaEntorno extends CI_Controller {
 
     /**
      * Vista previa / impresión de un reporte (se abre en otra pestaña) o su archivo de Excel.
-     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro|incidencias|ptu|empleados|cfdicancel|ptudet|vacaciones|riesgos|isranual|periodicos|simsueldos|relperiodo|ctrvenc|ctremp), nomina (o del/al para impuestos, subsidio, auxiliares, ahorro, incidencias y cfdicancel; ejercicio para ptu; nada para empleados), tipoInc, estatusEmp, particulares, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
+     * POST: empresa, reporte (listado|tabular|moneda|pagos|relaciones|aguinaldo|impuestos|subsidio|auxiliares|ahorro|incidencias|ptu|empleados|cfdicancel|ptudet|vacaciones|riesgos|isranual|periodicos|simsueldos|relperiodo|ctrvenc|ctremp|viaticos|cfdiviat), nomina (o del/al para impuestos, subsidio, auxiliares, ahorro, incidencias y cfdicancel; ejercicio para ptu; nada para empleados), tipoInc, estatusEmp, particulares, grupo, valor, orden, conceptos, soloTotales, paginaNueva, moneda, obligaciones
      */
     public function reporte()
     {
@@ -107,7 +107,7 @@ class NominaEntorno extends CI_Controller {
         $p = $this->input->post();
         $empresa = (int) $p['empresa'];
         if (!$this->empresaPermitida($empresa)) { echo '<p style="font-family:Tahoma;color:#a00">No tienes permiso para esa empresa.</p>'; return; }
-        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias', 'ptu', 'empleados', 'cfdicancel', 'ptudet', 'vacaciones', 'riesgos', 'isranual', 'periodicos', 'simsueldos', 'relperiodo', 'ctrvenc', 'ctremp'), true) ? $p['reporte'] : 'listado';
+        $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias', 'ptu', 'empleados', 'cfdicancel', 'ptudet', 'vacaciones', 'riesgos', 'isranual', 'periodicos', 'simsueldos', 'relperiodo', 'ctrvenc', 'ctremp', 'viaticos', 'cfdiviat'), true) ? $p['reporte'] : 'listado';
         $si = function ($k) use ($p) { return !empty($p[$k]) && $p[$k] !== '0'; };
         $soloListado = $reporte === 'listado';
         $o = array('grupo' => isset($p['grupo']) ? $p['grupo'] : 'todos', 'valor' => isset($p['valor']) ? $p['valor'] : '',
@@ -161,6 +161,11 @@ class NominaEntorno extends CI_Controller {
                 $d = $this->NominaReportesModel->periodosVacacionales($empresa, $o);
             } elseif ($reporte === 'ptudet') {
                 $d = $this->NominaReportesModel->determinacionPtu($empresa, (int) $p['nomina'], $o);
+            } elseif ($reporte === 'viaticos') {
+                $o['estatusVia'] = isset($p['estatusVia']) ? (string) $p['estatusVia'] : '';
+                $d = $this->NominaReportesModel->viaticos($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
+            } elseif ($reporte === 'cfdiviat') {
+                $d = $this->NominaReportesModel->cfdiViaticos($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
             } elseif ($reporte === 'cfdicancel') {
                 $d = $this->NominaReportesModel->cfdiCancelados($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
             } elseif ($reporte === 'ptu') {

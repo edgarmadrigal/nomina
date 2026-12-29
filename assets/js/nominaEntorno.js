@@ -309,10 +309,10 @@ $(function () {
     /* ---------- reportes (Datos para la impresión) ---------- */
     var repOpc = {}, REPORTES = { listado: 'Listado de la nómina', tabular: 'Listado de la nómina tabular', moneda: 'Desglose de moneda',
         pagos: 'Relación de pagos de nómina', relaciones: 'Relaciones de la nómina', aguinaldo: 'Determinación de los días de aguinaldo',
-        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados', incidencias: 'Incidencias', ptu: 'PTU del ejercicio', empleados: 'Empleados', cfdicancel: 'CFDI cancelados de pagos de nómina', ptudet: 'Determinación del reparto de utilidades', vacaciones: 'Períodos vacacionales', riesgos: 'Declaración anual de riesgos de trabajo', isranual: 'Impuesto anual de los empleados', periodicos: 'Relaciones de conceptos periódicos', simsueldos: 'Simulación de cambio de sueldos', relperiodo: 'Relaciones de nómina', ctrvenc: 'Contratos LFT vencidos', ctremp: 'Contratos LFT de los empleados' };
+        impuestos: 'Impuestos de nómina', subsidio: 'Subsidio para el empleo', auxiliares: 'Auxiliares de los empleados', ahorro: 'Ahorro de los empleados', incidencias: 'Incidencias', ptu: 'PTU del ejercicio', empleados: 'Empleados', cfdicancel: 'CFDI cancelados de pagos de nómina', ptudet: 'Determinación del reparto de utilidades', vacaciones: 'Períodos vacacionales', riesgos: 'Declaración anual de riesgos de trabajo', isranual: 'Impuesto anual de los empleados', periodicos: 'Relaciones de conceptos periódicos', simsueldos: 'Simulación de cambio de sueldos', relperiodo: 'Relaciones de nómina', ctrvenc: 'Contratos LFT vencidos', ctremp: 'Contratos LFT de los empleados', viaticos: 'Viáticos', cfdiviat: 'CFDI cancelados de viáticos' };
     var POR_EJERCICIO = { ptu: 'R' };   // por año de pago de las nóminas de ese tipo (como Microsip)
-    var POR_PERIODO = { impuestos: 1, subsidio: 1, auxiliares: 1, ahorro: 1, incidencias: 1, cfdicancel: 1, relperiodo: 1 };   // por rango de fechas (de pago o de la incidencia), no por una nómina
-    var CUALQUIER_ANIO = { incidencias: 1, cfdicancel: 1 };   // período que puede abarcar varios años
+    var POR_PERIODO = { impuestos: 1, subsidio: 1, auxiliares: 1, ahorro: 1, incidencias: 1, cfdicancel: 1, relperiodo: 1, viaticos: 1, cfdiviat: 1 };   // por rango de fechas (de pago o de la incidencia), no por una nómina
+    var CUALQUIER_ANIO = { incidencias: 1, cfdicancel: 1, viaticos: 1, cfdiviat: 1 };   // período que puede abarcar varios años
     var SIN_NOMINA = { empleados: 1, vacaciones: 1, riesgos: 1, isranual: 1, periodicos: 1, simsueldos: 1, ctrvenc: 1, ctremp: 1 };   // del catálogo de empleados, no de una nómina
     var EXCEL = { tabular: 1, empleados: 1 };   // se descargan como Excel
     var TIPO_REPORTE = { aguinaldo: 'A', ptudet: 'R' };   // reportes que solo aplican a un tipo de nómina (como Microsip)
@@ -352,7 +352,7 @@ $(function () {
             $('#msRepNomFs').toggleClass('ms-oculto', per || eje || sinNom); $('#msRepNomina').prop('disabled', per || eje || sinNom);
             $('#msRepEjeFs').toggleClass('ms-oculto', !eje); $('#msRepEjercicio').prop('disabled', !eje);
             $('#msRepPeriodo').toggleClass('ms-oculto', !per); $('#msRepDel, #msRepAl').prop('disabled', !per);
-            $('#msRepPerLeyenda').text(clave === 'incidencias' ? 'Período (fecha de la incidencia)' : clave === 'cfdicancel' ? 'Período (fecha de cancelación)' : 'Período (fecha de pago, del mismo año)');
+            $('#msRepPerLeyenda').text(clave === 'incidencias' ? 'Período (fecha de la incidencia)' : clave === 'cfdicancel' || clave === 'cfdiviat' ? 'Período (fecha de cancelación)' : clave === 'viaticos' ? 'Período (fecha del viático)' : 'Período (fecha de pago, del mismo año)');
             if (per && !$('#msRepDel').val()) {   // como Microsip: el mes de la nómina más reciente
                 var f0 = String(noms[0].pago).substr(0, 10), y = +f0.substr(0, 4), mo = +f0.substr(5, 2);
                 var ult = new Date(y, mo, 0).getDate();

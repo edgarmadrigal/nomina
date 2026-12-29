@@ -1111,6 +1111,92 @@ class NominaReportesModel extends CI_Model {
             'periodo' => array('del' => $del, 'al' => $al), 'empleados' => $lista, 'totales' => $tot, 'porMotivo' => $porMotivo);
     }
 
+    /** Viáticos de Microsip: VIATICOS_NO.ESTATUS, VIATICOS_NO_DET.TIPO_MOVTO / TIPO_COMPROBACION (dominios de la base; las etiquetas son las de la pantalla de Microsip). */
+    public static $estatusViatico = array('A' => 'Abierto', 'E' => 'Entregado', 'C' => 'Cerrado');
+    public static $movtosViatico = array('E' => 'Entrega', 'C' => 'Comprobación');
+    public static $comprobacionesViatico = array('F' => 'Factura (CFDI)', 'D' => 'Descuento al empleado', 'E' => 'Devolución en efectivo', 'R' => 'Reembolso al empleado');
+
+    /**
+     * Viáticos (como Microsip): los viáticos con fecha dentro del período, con sus entregas y comprobaciones (VIATICOS_NO_DET),
+     * el saldo por comprobar y el UUID del CFDI de la entrega (USOS_FOLIOS_FISCALES, SISTEMA NO, DOCTO_ID = viático).
+     * $o: grupo/valor, orden, estatusVia ('' todos | A | E | C).
+     */
+    public function viaticos($empresa, $del, $al, array $o)
+    {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $del) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $al)) throw new Exception('Indica el período (fechas).');
+        if ($del > $al) list($del, $al) = array($al, $del);
+        $w = str_replace('p.', 'e.', self::filtroGrupo($o)) . " AND v.FECHA BETWEEN '$del' AND '$al'";
+        if (!empty($o['estatusVia']) && isset(self::$estatusViatico[$o['estatusVia']])) $w .= " AND v.ESTATUS = '{$o['estatusVia']}'";
+        $from = "FROM VIATICOS_NO v JOIN EMPLEADOS e ON e.EMPLEADO_ID = v.EMPLEADO_ID LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID WHERE 1 = 1$w";
+        $rows = $this->oq($empresa, "SELECT v.VIATICO_NO_ID AS ID, v.FECHA AS FECHA, v.DESCRIPCION AS DESCR, v.ESTATUS AS EST, v.OBSERVACIONES AS OBS, " .
+            "TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, dp.NOMBRE AS DEPTO, " .
+            "(SELECT FIRST 1 u.UUID FROM USOS_FOLIOS_FISCALES u WHERE u.SISTEMA = 'NO' AND u.DOCTO_ID = v.VIATICO_NO_ID ORDER BY u.USO_FOLIO_ID DESC) AS UUID $from");
+        $det = $rows ? $this->oq($empresa, "SELECT d.VIATICO_NO_ID AS VID, d.FECHA AS FECHA, d.TIPO_MOVTO AS MOV, d.TIPO_COMPROBACION AS COMP, d.IMPORTE AS IMP, " .
+            "d.INCLUIR_EN_CFDI AS CFDI, d.REFERENCIA AS REF, d.OBSERVACIONES AS OBS FROM VIATICOS_NO_DET d JOIN VIATICOS_NO v ON v.VIATICO_NO_ID = d.VIATICO_NO_ID " .
+            "JOIN EMPLEADOS e ON e.EMPLEADO_ID = v.EMPLEADO_ID WHERE 1 = 1$w ORDER BY d.FECHA, d.VIATICO_NO_DET_ID") : array();
+        $porId = array();
+        foreach ($det as $d) $porId[(int) $d['VID']][] = $d;
+        $lista = array(); $tot = array('n' => 0, 'entregado' => 0, 'comprobado' => 0, 'saldo' => 0, 'porComprobacion' => array());
+        foreach ($rows as $r) {
+            $x = array('id' => (int) $r['ID'], 'fecha' => self::f($r['FECHA']), 'descripcion' => self::t($r['DESCR']), 'estatus' => self::t($r['EST']),
+                'observaciones' => self::t($r['OBS']), 'numero' => $r['NUMERO'], 'nombre' => self::t($r['NOMBRE']), 'departamento' => self::t($r['DEPTO']),
+                'uuid' => self::t($r['UUID']), 'movimientos' => array(), 'entregado' => 0, 'comprobado' => 0);
+            foreach (isset($porId[$x['id']]) ? $porId[$x['id']] : array() as $d) {
+                $imp = (float) $d['IMP']; $mov = self::t($d['MOV']); $comp = self::t($d['COMP']);
+                $x['movimientos'][] = array('fecha' => self::f($d['FECHA']), 'tipo' => $mov, 'comprobacion' => $comp, 'importe' => $imp,
+                    'cfdi' => $d['CFDI'] === 'S', 'referencia' => self::t($d['REF']), 'observaciones' => self::t($d['OBS']));
+                if ($mov === 'E') $x['entregado'] += $imp;
+                else { $x['comprobado'] += $imp; $k = $comp !== '' ? $comp : '-'; $tot['porComprobacion'][$k] = (isset($tot['porComprobacion'][$k]) ? $tot['porComprobacion'][$k] : 0) + $imp; }
+            }
+            $x['entregado'] = round($x['entregado'], 2); $x['comprobado'] = round($x['comprobado'], 2); $x['saldo'] = round($x['entregado'] - $x['comprobado'], 2);
+            $lista[] = $x; $tot['n']++;
+            foreach (array('entregado', 'comprobado', 'saldo') as $k) $tot[$k] += $x[$k];
+        }
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($lista, function ($a, $b) use ($ord) {
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            $c = $ord === 'nombre' ? strcmp($a['nombre'], $b['nombre']) : strnatcmp($a['numero'], $b['numero']);
+            return $c ?: (strcmp($a['fecha'], $b['fecha']) ?: $a['id'] - $b['id']);
+        });
+        return array('nomina' => array('id' => 0, 'pago' => $al, 'del' => $del, 'al' => $al, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'periodo' => array('del' => $del, 'al' => $al), 'empleados' => array(), 'viaticos' => $lista, 'viaTotales' => $tot);
+    }
+
+    /**
+     * CFDI cancelados de viáticos (como Microsip): VIATICOS_NO_CANCELADOS (entrega E o comprobación C) con fecha dentro del período,
+     * con el timbre cancelado (USOS_FOLIOS_FISCALES con DOCTO_ID = id cancelado o del viático + USOS_FOLIOS_FISCALES_CANCELADOS).
+     */
+    public function cfdiViaticos($empresa, $del, $al, array $o)
+    {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $del) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $al)) throw new Exception('Indica el período (fechas).');
+        if ($del > $al) list($del, $al) = array($al, $del);
+        $w = str_replace('p.', 'e.', self::filtroGrupo($o));
+        $rows = $this->oq($empresa, "SELECT c.VIATICO_NO_CANCELADO_ID AS ID, c.FECHA AS FECHA, c.TIPO_CANCELACION AS TIPO, c.DESCRIPCION AS DESCR, " .
+            "TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.RFC AS RFC, dp.NOMBRE AS DEPTO, u.UUID AS UUID, u.FECHA_HORA_TIMBRADO AS FTIMB, " .
+            "x.FECHA_CANCELACION AS FCANC, x.PROV_CANCELACION AS PAC, r.IMPORTE AS IMP " .
+            "FROM VIATICOS_NO_CANCELADOS c JOIN EMPLEADOS e ON e.EMPLEADO_ID = c.EMPLEADO_ID LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID " .
+            "LEFT JOIN USOS_FOLIOS_FISCALES u ON u.SISTEMA = 'NO' AND (u.DOCTO_ID = c.VIATICO_NO_CANCELADO_ID OR u.DOCTO_ID = c.VIATICO_NO_ID) " .
+            "LEFT JOIN USOS_FOLIOS_FISCALES_CANCELADOS x ON x.USO_FOLIO_ID = u.USO_FOLIO_ID LEFT JOIN REPOSITORIO_CFDI r ON r.CFDI_ID = u.CFDI_ID " .
+            "WHERE c.FECHA BETWEEN '$del' AND '$al'$w");
+        $lista = array(); $tot = array('n' => 0, 'importe' => 0);
+        foreach ($rows as $r) {
+            $x = array('id' => (int) $r['ID'], 'fecha' => self::f($r['FECHA']), 'tipo' => self::t($r['TIPO']), 'descripcion' => self::t($r['DESCR']),
+                'numero' => $r['NUMERO'], 'nombre' => self::t($r['NOMBRE']), 'rfc' => self::t($r['RFC']), 'departamento' => self::t($r['DEPTO']),
+                'uuid' => self::t($r['UUID']), 'timbrado' => self::f(str_replace('T', ' ', (string) $r['FTIMB'])), 'cancelado' => self::f($r['FCANC']),
+                'pac' => self::t($r['PAC']), 'importe' => (float) $r['IMP']);
+            $lista[] = $x; $tot['n']++; $tot['importe'] += $x['importe'];
+        }
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($lista, function ($a, $b) use ($ord) {
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            $c = strcmp($a['fecha'], $b['fecha']); if ($c) return $c;
+            $c = $ord === 'nombre' ? strcmp($a['nombre'], $b['nombre']) : strnatcmp($a['numero'], $b['numero']);
+            return $c ?: $a['id'] - $b['id'];
+        });
+        return array('nomina' => array('id' => 0, 'pago' => $al, 'del' => $del, 'al' => $al, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'periodo' => array('del' => $del, 'al' => $al), 'empleados' => array(), 'cfdiViat' => $lista, 'cfdiViatTot' => $tot);
+    }
+
     public static $estatusEmpleado = array('A' => 'Activo', 'I' => 'Inactivo', 'B' => 'Baja');
     public static $estadosCiviles = array('S' => 'Soltero(a)', 'C' => 'Casado(a)', 'D' => 'Divorciado(a)', 'V' => 'Viudo(a)', 'U' => 'Unión libre');
     public static $formasPago = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
