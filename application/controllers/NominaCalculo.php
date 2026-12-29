@@ -59,7 +59,7 @@ class NominaCalculo extends CI_Controller {
         $nomina = (int) $this->input->post('nomina');
         if (!$empresa || !$nomina) { $this->json(array('exito' => 0, 'mensaje' => 'Elige empresa y nómina.')); return; }
         try {
-            $r = $this->NominaModel->compararConceptos($empresa, $nomina);
+            $r = $this->NominaModel->compararConceptos($empresa, $nomina, $this->input->post('fuente') === 'sistema' ? 'sistema' : 'microsip');
             $r['exito'] = 1;
             $this->json($r);
         } catch (Exception $e) {

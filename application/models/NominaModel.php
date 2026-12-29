@@ -297,13 +297,62 @@ class NominaModel extends CI_Model {
     }
 
     /**
+     * Entradas de la semana que genera el sistema (el TXT de excepciones, tabla asistenciaExportar, la última
+     * vez que se generó para esa semana): por número de empleado, días, faltas, vacaciones, tiempo extra y
+     * conceptos (premios, descanso trabajado, prima dominical, festivo).
+     * Renglón: |1|Numero,días(6 − vac),faltas DDHMM (días + horas y minutos),TE HHMM,días con TE,0000,00,vacaciones,tipo
+     */
+    public function entradasSistema($empresaId, $fechaInicial)
+    {
+        $this->load->helper('semana');
+        $sem = semana_de($fechaInicial);
+        $rows = $this->db->query("SELECT * FROM dbo.asistenciaExportar WHERE empresa_id = ? AND Semana = ?", array((int) $empresaId, (int) $sem['semana']))->result_array();
+        $emp = array(); $claves = array(); $otroAnio = 0;
+        foreach ($rows as $r) {
+            $p = array_map('trim', explode(',', preg_replace('/^\|1\|/', '', (string) $r['PrimerRenglon'])));
+            if (count($p) < 3 || $p[0] === '') continue;
+            $c = array();
+            foreach (array('PremioporAsistencia', 'PremioporPuntualidad', 'DescansoTrabajado', 'PrimaDominical', 'DiaFestivo') as $k) {
+                if (empty($r[$k])) continue;
+                $x = array_map('trim', explode(',', preg_replace('/^\|1\.1\|/', '', $r[$k])));
+                if ($x[0] === '') continue;
+                $c[$x[0]] = isset($x[1]) ? (float) $x[1] : 1.0;
+                $claves[$x[0]] = 1;
+            }
+            $fechas = array();
+            foreach (array('Lunes', 'Martes', 'Miercoles', 'Jueves', 'Viernes', 'Sabado', 'Domingo') as $d) {
+                if (empty($r[$d . 'Falta'])) continue;
+                $f = trim(preg_replace('/^\|1\.2\|/', '', $r[$d . 'Falta']));
+                $fechas[] = $f;
+                if (preg_match('#/(\d{4})$#', $f, $m) && abs((int) $m[1] - (int) substr($fechaInicial, 0, 4)) > 1) $otroAnio++;
+            }
+            $ddhmm = str_pad(preg_replace('/\D/', '', $p[2]), 5, '0', STR_PAD_LEFT);
+            $te = isset($p[3]) ? str_pad(preg_replace('/\D/', '', $p[3]), 4, '0', STR_PAD_LEFT) : '0000';
+            $emp[$p[0]] = array(
+                'dias' => (float) $p[1],
+                'faltaDias' => (int) substr($ddhmm, 0, 2), 'faltaHoras' => (int) substr($ddhmm, 2, 1) + (int) substr($ddhmm, 3, 2) / 60,
+                'faltasTxt' => $ddhmm, 'te' => $te, 'horasExt' => (int) substr($te, 0, 2) + (int) substr($te, 2, 2) / 60,
+                'vac' => isset($p[7]) ? (float) $p[7] : 0.0, 'conceptos' => $c, 'fechasFalta' => $fechas,
+            );
+        }
+        $avisos = array();
+        if (!$emp) $avisos[] = 'El sistema no tiene generado el TXT de excepciones de la semana ' . $sem['semana'] . ' de ' . $sem['anio'] . ' para esta empresa.';
+        if ($otroAnio) $avisos[] = 'El TXT guardado de la semana ' . $sem['semana'] . ' parece de otro año (fechas de falta). Vuelve a generarlo en el reporte de asistencia.';
+        return array('semana' => $sem['semana'], 'anio' => $sem['anio'], 'empleados' => $emp, 'claves' => array_keys($claves), 'avisos' => $avisos);
+    }
+
+    /**
      * Cálculo COMPLETO de una nómina ya hecha en Microsip: con las mismas entradas que recibió Microsip
      * (días trabajados, vacaciones, faltas, horas extra, ausentismos, conceptos asignados con su cuota e
      * importes capturados) el motor calcula cada concepto, el gravable/exento, las bases y cuotas del IMSS
      * y el ISR, y se compara renglón por renglón contra PAGOS_NOMINA_DET.
+     * $fuente = 'sistema': días, vacaciones, faltas, horas extra y premios salen del TXT que genera el sistema
+     * (lo demás, conceptos periódicos e importes capturados, todavía de Microsip) y se marca qué entrada no
+     * coincide con lo que Microsip usó.
      */
-    public function compararConceptos($empresaId, $nominaId)
+    public function compararConceptos($empresaId, $nominaId, $fuente = 'microsip')
     {
+        $sistema = $fuente === 'sistema';
         $nominaId = (int) $nominaId;
         $nom = $this->openquery($empresaId, "SELECT n.NOMINA_ID AS ID, n.FECHA_PAGO AS FP, n.FECHA_INICIAL AS FI, n.FECHA_FINAL AS FF, n.DIAS_PERIODO AS DP, n.DIAS_A_COT AS DAC, n.TIPO_NOM AS TN, n.CALCULAR_ISR_ANUAL AS CIA " .
                                             "FROM NOMINAS n WHERE n.NOMINA_ID = $nominaId");
@@ -392,18 +441,85 @@ class NominaModel extends CI_Model {
             $tc = $c['II'] !== null && $c['II'] !== '' ? 0 : ($c['TC'] === '$' ? 1 : 2);
             return ($c['NAT'] === 'P' ? 0 : 10) + $tc;
         };
+        // Entradas del sistema (TXT de excepciones) y cómo quedó la excepción en Microsip (importada o tocada a mano)
+        $entradas = null; $excep = array(); $porClave = array(); $porInterno = array();
+        if ($sistema) {
+            $entradas = $this->entradasSistema($empresaId, $fi);
+            foreach ($defs as $id => $c) {
+                $porClave[$c['CL']] = $id;
+                if ($c['II'] !== null && $c['II'] !== '' && !isset($porInterno[$c['II']])) $porInterno[$c['II']] = $id;
+            }
+            $min = null; $tmp = array();
+            foreach ($this->openquery($empresaId, "SELECT x.EMPLEADO_ID AS EID, x.FECHA_HORA_CREACION AS FC, x.FECHA_HORA_ULT_MODIF AS FM FROM EXCEP_EMPLEADOS x WHERE x.NOMINA_ID = $nominaId") as $x) {
+                $fc = strtotime($x['FC'] instanceof DateTime ? $x['FC']->format('Y-m-d H:i:s') : substr((string) $x['FC'], 0, 19));
+                $fm = strtotime($x['FM'] instanceof DateTime ? $x['FM']->format('Y-m-d H:i:s') : substr((string) $x['FM'], 0, 19));
+                $tmp[(int) $x['EID']] = array($fc, $fm);
+                if ($min === null || $fc < $min) $min = $fc;
+            }
+            foreach ($tmp as $e => $t) {
+                $excep[$e] = $t[0] > $min + 120 ? 'capturada a mano en Microsip' : ($t[1] > $t[0] + 60 ? 'modificada en Microsip después de importar' : 'importada');
+            }
+        }
+        $sinTxt = 0; $entradasOk = 0; $conTxt = array();
         $calc = array(); $porPago = array();
         foreach ($pagos as $p) {
             $pid = (int) $p['PID']; $eid = (int) $p['EID'];
             $lineas = isset($det[$pid]) ? $det[$pid] : array();
+            $lcalc = $lineas; $entDif = array();
+            $j = (float) $p['J'] > 0 ? (float) $p['J'] : 8;
+            if ($sistema) {
+                if (!isset($entradas['empleados'][$p['NUM']])) { $sinTxt++; $entDif[] = array('campo' => 'Sin renglón en el TXT del sistema', 'sis' => '', 'ms' => ''); }
+                else {
+                    $t = $entradas['empleados'][$p['NUM']]; $conTxt[$p['NUM']] = 1;
+                    // Faltas del TXT (de 6 días) llevadas a la semana de 7, como lo hace Microsip al importar: 1.2 → 1.4
+                    $fd = round(($t['faltaDias'] + $t['faltaHoras'] / $j) * $dp / 6, 2);
+                    $dv = $t['vac'];
+                    $dt = max(0.0, round($dp - $dv - $fd, 2));
+                    $heMs = $horas($p['HEH'], $p['HE']);
+                    $cmp = function ($campo, $sis, $ms, $fmt = null) use (&$entDif) {
+                        if (abs((float) $sis - (float) $ms) >= 0.005) $entDif[] = array('campo' => $campo, 'sis' => $fmt ? $fmt($sis) : $sis, 'ms' => $fmt ? $fmt($ms) : $ms);
+                    };
+                    $hhmm = function ($h) { $m = (int) round($h * 60); return sprintf('%d:%02d', intdiv($m, 60), $m % 60); };
+                    $cmp('Días a pagar', $dt, (float) $p['DT']);
+                    $cmp('Vacaciones', $dv, (float) $p['DV']);
+                    $cmp('Faltas', $fd, (float) $p['FD']);
+                    $cmp('Horas extra', $t['horasExt'], $heMs, $hhmm);
+                    $p['DT'] = $dt; $p['DV'] = $dv; $p['FD'] = $fd; $p['AUS'] = count($t['fechasFalta']);
+                    $p['HEH'] = $t['te']; $p['HE'] = round($t['horasExt'], 2);
+                    if ((float) $p['DC'] <= 0 && $dt > 0) $p['DC'] = (float) $nom['DAC'];   // renglón que Microsip no tomó (p. ej. 4 o más faltas)
+                    // Premios y demás conceptos del TXT: van si el TXT los trae, con el importe del TXT si es capturado
+                    foreach ($entradas['claves'] as $k) {
+                        if (!isset($porClave[$k])) continue;
+                        $cid = $porClave[$k]; $tc = $defs[$cid]['TC'];
+                        $tiene = isset($t['conceptos'][$k]); $enMs = isset($lineas[$cid]);
+                        if ($tiene !== $enMs) $entDif[] = array('campo' => 'Concepto ' . $k . ' ' . trim($defs[$cid]['NOMBRE']), 'sis' => $tiene ? 'sí' : 'no', 'ms' => $enMs ? 'sí' : 'no');
+                        if (!$tiene) { unset($lcalc[$cid]); continue; }
+                        $v = $t['conceptos'][$k];
+                        if (!isset($lcalc[$cid])) $lcalc[$cid] = array('cuota' => 0.0, 'u' => 0.0, 'i' => 0.0, 'g' => 0.0, 'x' => 0.0);
+                        if ($tc === '$' && abs($v - 1) < 0.0001) {
+                            // el TXT solo dice que aplica ("1"): el importe es el que se captura en Microsip
+                        } elseif ($tc === '$') {
+                            if ($enMs && abs($lineas[$cid]['i'] - $v) >= 0.005) $entDif[] = array('campo' => 'Importe ' . $k . ' ' . trim($defs[$cid]['NOMBRE']), 'sis' => $v, 'ms' => round($lineas[$cid]['i'], 2));
+                            $lcalc[$cid]['i'] = $v;
+                        } elseif (abs($v - 1) > 0.0001) $lcalc[$cid]['cuota'] = $v;
+                    }
+                    // Conceptos que dependen de los días y horas: si Microsip no los tuvo, se agregan
+                    $agrega = function ($ii) use (&$lcalc, $porInterno) { if (isset($porInterno[$ii]) && !isset($lcalc[$porInterno[$ii]])) $lcalc[$porInterno[$ii]] = array('cuota' => 0.0, 'u' => 0.0, 'i' => 0.0, 'g' => 0.0, 'x' => 0.0); };
+                    // sueldo y séptimo solo si Microsip no trajo ninguno (renglón rechazado); hay empleados sin séptimo
+                    $conSueldo = false; foreach ($lineas as $cid => $l) if (isset($defs[$cid]) && in_array($defs[$cid]['II'], array('1', '2'), true)) $conSueldo = true;
+                    if ($dt > 0 && !$conSueldo) { $agrega('1'); $agrega('2'); }
+                    if ($dv > 0) $agrega('3');
+                    if ($t['horasExt'] > 0) $agrega('4');
+                    if (!$entDif) $entradasOk++;
+                }
+            }
             // Salario diario del pago (el de hoy en EMPLEADOS puede haber cambiado): sale del sueldo o del séptimo
             $sd = (float) $p['SD'];
             foreach ($lineas as $cid => $l) {
                 if (isset($defs[$cid]) && in_array($defs[$cid]['II'], array('1', '2', '3'), true) && $l['u'] > 0) { $x = $l['i'] / $l['u']; if (abs($x - (float) $p['SD']) >= 0.006) $sd = round($x, 2); break; }
             }
-            $j = (float) $p['J'] > 0 ? (float) $p['J'] : 8;
             $lista = array();
-            foreach ($lineas as $cid => $l) {
+            foreach ($lcalc as $cid => $l) {
                 if (!isset($defs[$cid])) continue;
                 $c = $defs[$cid];
                 if (in_array($c['II'], $aparte, true)) continue;
@@ -433,7 +549,8 @@ class NominaModel extends CI_Model {
             $dc = (float) $p['DC'];
             $calc[$eid] = array('TG' => round($tg, 2), 'IRR' => round($irr, 2), 'HEX' => round($hex, 2), 'TP' => round($tp, 2),
                                 'bases' => $motor->basesImss($tramos($eid, (float) $p['SBC']), $dc, (float) $p['AUS'], 0));
-            $porPago[$eid] = array('p' => $p, 'lista' => $lista, 'r' => $r, 'lineas' => $lineas, 'sd' => $sd);
+            $porPago[$eid] = array('p' => $p, 'lista' => $lista, 'r' => $r, 'lineas' => $lineas, 'sd' => $sd, 'entradas' => $entDif,
+                                   'excepcion' => $sistema ? (isset($excep[$eid]) ? $excep[$eid] : 'sin excepción en Microsip') : null);
         }
 
         // ISR e IMSS con el gravable y las bases calculadas (el acumulado del mes sale de las nóminas anteriores de Microsip)
@@ -457,7 +574,8 @@ class NominaModel extends CI_Model {
         foreach ($porPago as $eid => $x) {
             $p = $x['p']; $difs = array(); $percep = 0; $reten = 0;
             foreach ($x['lista'] as $c) {
-                $l = $x['lineas'][$c['cid']]; $v = $x['r'][$c['clave']];
+                $l = isset($x['lineas'][$c['cid']]) ? $x['lineas'][$c['cid']] : array('cuota' => 0.0, 'u' => 0.0, 'i' => 0.0, 'g' => 0.0, 'x' => 0.0);
+                $v = $x['r'][$c['clave']];
                 $nombre = $defs[$c['cid']]['NOMBRE'];
                 $suma($conceptos, $c['clave'], $nombre, round($l['i'], 2), $v['importe'], $v['origen']);
                 if ($c['naturaleza'] === 'P') {
@@ -468,6 +586,14 @@ class NominaModel extends CI_Model {
                     $difs[] = array('clave' => $c['clave'], 'nombre' => $nombre, 'ms' => round($l['i'], 2), 'sis' => $v['importe'],
                                     'msEx' => round($l['x'], 2), 'sisEx' => $v['exento'], 'unidades' => $v['unidades'], 'origen' => $v['origen']);
                 }
+            }
+            // Renglones de Microsip que con las entradas del sistema no van (p. ej. un premio que el TXT no trae)
+            $usados = array(); foreach ($x['lista'] as $c) $usados[$c['cid']] = 1;
+            foreach ($x['lineas'] as $cid => $l) {
+                if (isset($usados[$cid]) || !isset($defs[$cid]) || in_array($defs[$cid]['II'], $aparte, true)) continue;
+                $c = $defs[$cid]; $ms = round($l['i'], 2);
+                $suma($conceptos, $c['CL'], $c['NOMBRE'], $ms, 0.0, 'calculado');
+                if (abs($ms) >= 0.005) $difs[] = array('clave' => $c['CL'], 'nombre' => $c['NOMBRE'], 'ms' => $ms, 'sis' => 0.0, 'origen' => 'calculado');
             }
             // ISR, IMSS y los ajustes que se toman de Microsip
             $f = isset($ii[$eid]) ? $ii[$eid] : null;
@@ -498,14 +624,22 @@ class NominaModel extends CI_Model {
             $filas[] = array('numero' => $p['NUM'], 'nombre' => $p['NOMBRE'], 'sd' => $x['sd'], 'sbc' => (float) $p['SBC'], 'diasTrab' => (float) $p['DT'],
                              'diasVac' => (float) $p['DV'], 'faltas' => (float) $p['FD'], 'horasExt' => (float) $p['HE'],
                              'percepMs' => round((float) $p['TP'], 2), 'percepSis' => $percep, 'retenMs' => round((float) $p['TR'], 2), 'retenSis' => $reten,
-                             'netoMs' => $netoMs, 'netoSis' => $neto, 'difs' => $difs);
+                             'netoMs' => $netoMs, 'netoSis' => $neto, 'difs' => $difs, 'entradas' => $x['entradas'], 'excepcion' => $x['excepcion']);
         }
         foreach ($conceptos as &$c) { $c['ms'] = round($c['ms'], 2); $c['sis'] = round($c['sis'], 2); $c['origen'] = implode(', ', array_keys($c['origen'])); }
         unset($c);
         usort($filas, function ($a, $b) { return count($b['difs']) - count($a['difs']) ?: strcmp($a['numero'], $b['numero']); });
-        return array('resumen' => array('empleados' => count($filas), 'ok' => $ok, 'periodo' => $this->fecha($nom['FF']), 'pago' => $fp,
-                                        'nominasDelMes' => $isrImss['resumen']['nominasDelMes'], 'anioTarifa' => $isrImss['resumen']['anioTarifa'],
-                                        'avisos' => $isrImss['resumen']['avisos']),
+        $resumen = array('empleados' => count($filas), 'ok' => $ok, 'periodo' => $this->fecha($nom['FF']), 'pago' => $fp,
+                         'nominasDelMes' => $isrImss['resumen']['nominasDelMes'], 'anioTarifa' => $isrImss['resumen']['anioTarifa'],
+                         'avisos' => $isrImss['resumen']['avisos'], 'fuente' => $sistema ? 'sistema' : 'microsip');
+        if ($sistema) {
+            $resumen['semanaTxt'] = $entradas['semana'] . ' de ' . $entradas['anio'];
+            $resumen['entradasOk'] = $entradasOk; $resumen['sinTxt'] = $sinTxt;
+            $resumen['txtSinPago'] = array_values(array_diff(array_map('strval', array_keys($entradas['empleados'])), array_keys($conTxt)));
+            $resumen['avisos'] = array_merge($entradas['avisos'], $resumen['avisos']);
+            if ($resumen['txtSinPago']) $resumen['avisos'][] = count($resumen['txtSinPago']) . ' empleado(s) del TXT sin pago en esta nómina de Microsip: ' . implode(', ', array_slice($resumen['txtSinPago'], 0, 15)) . (count($resumen['txtSinPago']) > 15 ? '…' : '') . '.';
+        }
+        return array('resumen' => $resumen,
                      'conceptos' => array_values($conceptos), 'filas' => $filas);
     }
 }

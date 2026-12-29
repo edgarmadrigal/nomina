@@ -37,7 +37,7 @@ var NomCalc = {
             NomCalc.filas = r.filas;
             NomCalc.fnResumen(r.resumen);
             NomCalc.fnPintar();
-            $('#nkCardCompleto').hide(); $('#nkCardIsr').show();
+            $('#nkCardCompleto, #nkCardEntradas').hide(); $('#nkCardIsr').show();
         }).fail(function (x) { swal('No se pudo', 'Error ' + x.status, 'error'); })
           .always(function () { b.prop('disabled', false).html('<i class="fa fa-balance-scale"></i> Calcular y comparar'); });
     },
@@ -54,7 +54,7 @@ var NomCalc = {
     fnCompleto: function () {
         if (!$('#nkEmpresa').val() || !$('#nkNomina').val()) { swal('Aviso', 'Elige empresa y nómina.', 'warning'); return; }
         var b = $('#nkCompleto').prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> Calculando…');
-        $.post('NominaCalculo/conceptos', { empresa: $('#nkEmpresa').val(), nomina: $('#nkNomina').val() }, null, 'json').done(function (r) {
+        $.post('NominaCalculo/conceptos', { empresa: $('#nkEmpresa').val(), nomina: $('#nkNomina').val(), fuente: $('#nkFuente').val() }, null, 'json').done(function (r) {
             if (!r || !Number(r.exito)) { swal('No se pudo', (r && r.mensaje) || 'Error', 'error'); return; }
             NomCalc.completo = r;
             var s = r.resumen, n = 0, bien = 0;
@@ -67,10 +67,12 @@ var NomCalc = {
             $('#nkResumen').html(
                 tarjeta('Empleados idénticos a Microsip', s.ok + ' de ' + s.empleados + ' (' + pct(s.ok, s.empleados) + '%)', 'Todos sus conceptos, ISR, IMSS y neto al centavo', s.ok === s.empleados ? '#2e7d32' : '#e65100') +
                 tarjeta('Renglones iguales', bien + ' de ' + n + ' (' + pct(bien, n) + '%)', 'Nómina del ' + s.periodo + ' · pago ' + s.pago, bien === n ? '#2e7d32' : '#e65100') +
-                tarjeta('Tarifas usadas', s.anioTarifa, s.nominasDelMes + ' nómina(s) en el mes para el ajuste del ISR', '#555') + NomCalc.fnAvisos(s.avisos)
+                (s.fuente === 'sistema'
+                    ? tarjeta('Entradas iguales a Microsip', s.entradasOk + ' de ' + s.empleados + ' (' + pct(s.entradasOk, s.empleados) + '%)', 'TXT del sistema, semana ' + s.semanaTxt + (s.sinTxt ? ' · ' + s.sinTxt + ' sin renglón' : ''), s.entradasOk === s.empleados ? '#2e7d32' : '#e65100')
+                    : tarjeta('Tarifas usadas', s.anioTarifa, s.nominasDelMes + ' nómina(s) en el mes para el ajuste del ISR', '#555')) + NomCalc.fnAvisos(s.avisos)
             ).show();
             NomCalc.fnPintarCompleto();
-            $('#nkCardIsr').hide(); $('#nkCardCompleto').show();
+            $('#nkCardIsr').hide(); $('#nkCardCompleto').show(); $('#nkCardEntradas').toggle(s.fuente === 'sistema');
         }).fail(function (x) { swal('No se pudo', 'Error ' + x.status, 'error'); })
           .always(function () { b.prop('disabled', false).html('<i class="fa fa-list-alt"></i> Cálculo completo'); });
     },
@@ -100,6 +102,18 @@ var NomCalc = {
             });
         });
         $('#nkEmpDif tbody').html(h || '<tr><td colspan="6" class="text-center nk-ok">Todos los empleados dan igual que en Microsip.</td></tr>');
+        if (r.resumen.fuente !== 'sistema') return;
+        h = '';
+        var val = function (v) { return typeof v === 'number' ? NomCalc.m(v) : NomCalc.esc(v); };
+        $.each(r.filas, function (i, f) {
+            $.each(f.entradas || [], function (j, e) {
+                h += '<tr><td>' + (j ? '' : NomCalc.esc(f.numero)) + '</td><td class="nk-nombre" title="' + NomCalc.esc(f.nombre) + '">' + (j ? '' : NomCalc.esc(f.nombre)) + '</td>'
+                   + '<td class="text-muted">' + (j ? '' : NomCalc.esc(f.excepcion)) + '</td><td>' + NomCalc.esc(e.campo) + '</td>'
+                   + '<td class="text-right">' + val(e.sis) + '</td><td class="text-right">' + val(e.ms) + '</td>'
+                   + '<td class="text-right">' + (j ? '' : NomCalc.m(f.netoSis)) + '</td><td class="text-right">' + (j ? '' : NomCalc.m(f.netoMs)) + '</td></tr>';
+            });
+        });
+        $('#nkEntradas tbody').html(h || '<tr><td colspan="8" class="text-center nk-ok">Las entradas del sistema son las mismas que usó Microsip.</td></tr>');
     },
     fnResumen: function (s) {
         var pct = function (a, b) { return b ? Math.round(a * 1000 / b) / 10 : 0; };

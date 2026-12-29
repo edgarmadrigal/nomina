@@ -105,6 +105,12 @@ class NominaEntorno extends CI_Controller {
     {
         if (function_exists('session_write_close')) session_write_close();
         $p = $this->input->post();
+        // Pestaña recargada o restaurada por el navegador: ya no trae los datos del formulario (POST)
+        if (!is_array($p) || empty($p['empresa'])) {
+            echo '<p style="font-family:Tahoma;color:#a00">Esta pestaña ya no tiene los datos del reporte (se recargó o el navegador la restauró). '
+               . 'Vuelve a generarlo desde Nómina &gt; Pantallas tipo Microsip.</p>';
+            return;
+        }
         $empresa = (int) $p['empresa'];
         if (!$this->empresaPermitida($empresa)) { echo '<p style="font-family:Tahoma;color:#a00">No tienes permiso para esa empresa.</p>'; return; }
         $reporte = isset($p['reporte']) && in_array($p['reporte'], array('listado', 'tabular', 'moneda', 'pagos', 'relaciones', 'aguinaldo', 'impuestos', 'subsidio', 'auxiliares', 'ahorro', 'incidencias', 'ptu', 'empleados', 'cfdicancel', 'ptudet', 'vacaciones', 'riesgos', 'isranual', 'periodicos', 'simsueldos', 'relperiodo', 'ctrvenc', 'ctremp', 'viaticos', 'cfdiviat', 'xmlcfdi', 'pctinteg', 'idse'), true) ? $p['reporte'] : 'listado';
@@ -160,7 +166,7 @@ class NominaEntorno extends CI_Controller {
                 $o['corte'] = $this->fecha(isset($p['corte']) ? $p['corte'] : '') ?: date('Y-m-d');
                 $d = $this->NominaReportesModel->periodosVacacionales($empresa, $o);
             } elseif ($reporte === 'ptudet') {
-                $d = $this->NominaReportesModel->determinacionPtu($empresa, (int) $p['nomina'], $o);
+                $d = $this->NominaReportesModel->determinacionPtu($empresa, (int) (isset($p['nomina']) ? $p['nomina'] : 0), $o);
             } elseif ($reporte === 'idse') {
                 foreach (array('idseAltas', 'idseBajas', 'idseMod') as $k) $o[$k] = $si($k);
                 $d = $this->NominaReportesModel->idse($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
@@ -191,8 +197,8 @@ class NominaEntorno extends CI_Controller {
             } elseif ($reporte === 'auxiliares') {
                 $d = $this->NominaReportesModel->auxiliares($empresa, isset($p['del']) ? $p['del'] : '', isset($p['al']) ? $p['al'] : '', $o);
             } else $d = $reporte === 'aguinaldo'
-                ? $this->NominaReportesModel->determinacionAguinaldo($empresa, (int) $p['nomina'], $o)
-                : $this->NominaReportesModel->listado($empresa, (int) $p['nomina'], $o);
+                ? $this->NominaReportesModel->determinacionAguinaldo($empresa, (int) (isset($p['nomina']) ? $p['nomina'] : 0), $o)
+                : $this->NominaReportesModel->listado($empresa, (int) (isset($p['nomina']) ? $p['nomina'] : 0), $o);
         } catch (Exception $e) {
             echo '<p style="font-family:Tahoma;color:#a00">No se pudo generar el reporte: ' . htmlspecialchars($e->getMessage()) . '</p>';
             return;

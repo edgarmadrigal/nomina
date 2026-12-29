@@ -4,6 +4,7 @@
             <div class="col-12">
                 <h4 class="card-title"><i class="fa fa-calculator"></i> Cálculo de nómina <span class="badge badge-danger" style="font-size:11px;">Solo administrador</span></h4>
                 <p class="text-muted">El sistema recalcula una nómina ya hecha en Microsip y muestra en qué empleados no da igual, para afinar el cálculo hasta que cuadre al centavo antes de dejar Microsip.
+                    Con <b>Entradas: las del sistema</b>, los días, vacaciones, faltas, horas extra y premios salen del TXT de excepciones que genera el sistema y se marca qué entrada se cambió o capturó a mano en Microsip.
                     <b>Calcular y comparar</b>: solo ISR e IMSS (con las percepciones de Microsip). <b>Cálculo completo</b>: con las mismas entradas que recibió Microsip (días, faltas, vacaciones, horas extra, conceptos asignados e importes capturados) calcula todos los conceptos, exentos, bases del IMSS, ISR y neto.</p>
 
                 <div class="card"><div class="card-body">
@@ -14,6 +15,11 @@
                         <select class="form-control form-control-sm" id="nkNomina" style="max-width:330px;"></select>
                         <button type="button" class="btn btn-info btn-sm" id="nkComparar"><i class="fa fa-balance-scale"></i> Calcular y comparar</button>
                         <button type="button" class="btn btn-success btn-sm" id="nkCompleto"><i class="fa fa-list-alt"></i> Cálculo completo</button>
+                        <label class="mb-0 ml-2" title="De dónde salen días, vacaciones, faltas, horas extra y premios en el cálculo completo">Entradas:</label>
+                        <select class="form-control form-control-sm" id="nkFuente" style="max-width:250px;">
+                            <option value="microsip">Las que usó Microsip</option>
+                            <option value="sistema">Las del sistema (TXT de excepciones)</option>
+                        </select>
                         <label class="mb-0 ml-2"><input type="checkbox" id="nkSoloDif" checked> Solo con diferencia</label>
                     </div>
                 </div></div>
@@ -41,6 +47,16 @@
                                 </table>
                             </div>
                         </div>
+                    </div>
+                </div></div>
+
+                <div class="card" id="nkCardEntradas" style="display:none;"><div class="card-body">
+                    <h5>Entradas distintas entre el sistema y Microsip</h5>
+                    <div class="table-responsive nk-scroll">
+                        <table class="table table-sm table-hover table-striped nk-tabla" id="nkEntradas">
+                            <thead><tr><th>Núm.</th><th>Nombre</th><th>Excepción en Microsip</th><th>Entrada</th><th class="text-right">Sistema (TXT)</th><th class="text-right">Microsip</th><th class="text-right">Neto sistema</th><th class="text-right">Neto Microsip</th></tr></thead>
+                            <tbody></tbody>
+                        </table>
                     </div>
                 </div></div>
 
