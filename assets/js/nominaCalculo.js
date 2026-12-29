@@ -1,6 +1,6 @@
 /**
  * Nómina > Cálculo de nómina (controllers/NominaCalculo.php). Solo administrador.
- * Etapa 1: compara el ISR/IMSS del motor propio contra una nómina ya hecha en Microsip.
+ * Compara contra una nómina ya hecha en Microsip: solo ISR/IMSS (comparar) o todos los conceptos (conceptos).
  */
 var NomCalc = {
     filas: [],
@@ -37,10 +37,70 @@ var NomCalc = {
             NomCalc.filas = r.filas;
             NomCalc.fnResumen(r.resumen);
             NomCalc.fnPintar();
+            $('#nkCardCompleto').hide(); $('#nkCardIsr').show();
         }).fail(function (x) { swal('No se pudo', 'Error ' + x.status, 'error'); })
           .always(function () { b.prop('disabled', false).html('<i class="fa fa-balance-scale"></i> Calcular y comparar'); });
     },
 
+    completo: null,
+
+    /** Avisos del cálculo (p. ej. Microsip de la empresa con UMA o salario mínimo atrasados). */
+    fnAvisos: function (avisos) {
+        if (!avisos || !avisos.length) return '';
+        return '<div class="col-12"><div class="alert alert-warning py-2 mb-2"><i class="fa fa-exclamation-triangle"></i> '
+             + $.map(avisos, function (a) { return NomCalc.esc(a); }).join('<br>') + '</div></div>';
+    },
+
+    fnCompleto: function () {
+        if (!$('#nkEmpresa').val() || !$('#nkNomina').val()) { swal('Aviso', 'Elige empresa y nómina.', 'warning'); return; }
+        var b = $('#nkCompleto').prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> Calculando…');
+        $.post('NominaCalculo/conceptos', { empresa: $('#nkEmpresa').val(), nomina: $('#nkNomina').val() }, null, 'json').done(function (r) {
+            if (!r || !Number(r.exito)) { swal('No se pudo', (r && r.mensaje) || 'Error', 'error'); return; }
+            NomCalc.completo = r;
+            var s = r.resumen, n = 0, bien = 0;
+            $.each(r.conceptos, function (i, c) { n += c.n; bien += c.ok; });
+            var pct = function (a, b) { return b ? Math.round(a * 1000 / b) / 10 : 0; };
+            var tarjeta = function (titulo, valor, sub, color) {
+                return '<div class="col-md-4"><div class="card"><div class="card-body py-2"><div class="text-muted" style="font-size:12px;">' + titulo
+                     + '</div><h4 class="mb-0" style="color:' + color + '">' + valor + '</h4><small class="text-muted">' + sub + '</small></div></div></div>';
+            };
+            $('#nkResumen').html(
+                tarjeta('Empleados idénticos a Microsip', s.ok + ' de ' + s.empleados + ' (' + pct(s.ok, s.empleados) + '%)', 'Todos sus conceptos, ISR, IMSS y neto al centavo', s.ok === s.empleados ? '#2e7d32' : '#e65100') +
+                tarjeta('Renglones iguales', bien + ' de ' + n + ' (' + pct(bien, n) + '%)', 'Nómina del ' + s.periodo + ' · pago ' + s.pago, bien === n ? '#2e7d32' : '#e65100') +
+                tarjeta('Tarifas usadas', s.anioTarifa, s.nominasDelMes + ' nómina(s) en el mes para el ajuste del ISR', '#555') + NomCalc.fnAvisos(s.avisos)
+            ).show();
+            NomCalc.fnPintarCompleto();
+            $('#nkCardIsr').hide(); $('#nkCardCompleto').show();
+        }).fail(function (x) { swal('No se pudo', 'Error ' + x.status, 'error'); })
+          .always(function () { b.prop('disabled', false).html('<i class="fa fa-list-alt"></i> Cálculo completo'); });
+    },
+
+    fnPintarCompleto: function () {
+        var r = NomCalc.completo; if (!r) return;
+        var solo = $('#nkSoloDif').is(':checked'), h = '';
+        var orig = { calculado: 'Sistema', capturado: 'Capturado', microsip: 'De Microsip', 'exencion-microsip': 'Exento de Microsip' };
+        $.each(r.conceptos, function (i, c) {
+            var d = Math.round((c.sis - c.ms) * 100) / 100, mal = c.ok < c.n;
+            if (solo && !mal) return;
+            var o = $.map(String(c.origen).split(', '), function (x) { return orig[x] || x; }).join(', ');
+            h += '<tr><td>' + NomCalc.esc(String(c.clave).replace('·ex', ' ·ex').replace('·neto', '')) + '</td><td>' + NomCalc.esc(c.nombre) + '</td><td class="text-muted">' + NomCalc.esc(o) + '</td>'
+               + '<td class="text-right ' + (mal ? 'nk-dif' : 'nk-ok') + '">' + c.ok + '/' + c.n + '</td>'
+               + '<td class="text-right">' + NomCalc.m(c.sis) + '</td><td class="text-right">' + NomCalc.m(c.ms) + '</td>'
+               + '<td class="text-right ' + (Math.abs(d) >= 0.005 ? 'nk-dif' : 'nk-ok') + '">' + (Math.abs(d) >= 0.005 ? NomCalc.m(d) : '✓') + '</td></tr>';
+        });
+        $('#nkConceptos tbody').html(h || '<tr><td colspan="7" class="text-center nk-ok">Todos los conceptos dan igual que en Microsip.</td></tr>');
+        h = '';
+        $.each(r.filas, function (i, f) {
+            $.each(f.difs, function (j, d) {
+                var x = Math.round((d.sis - d.ms) * 100) / 100;
+                var ex = d.msEx != null && Math.abs(d.msEx - d.sisEx) >= 0.005 ? '<br><small class="text-muted">exento ' + NomCalc.m(d.sisEx) + ' vs ' + NomCalc.m(d.msEx) + '</small>' : '';
+                h += '<tr><td>' + (j ? '' : NomCalc.esc(f.numero)) + '</td><td class="nk-nombre" title="' + NomCalc.esc(f.nombre) + '">' + (j ? '' : NomCalc.esc(f.nombre)) + '</td>'
+                   + '<td>' + NomCalc.esc(d.clave + (d.nombre ? ' ' + d.nombre : '')) + '</td><td class="text-right">' + NomCalc.m(d.sis) + ex + '</td><td class="text-right">' + NomCalc.m(d.ms) + '</td>'
+                   + '<td class="text-right ' + (Math.abs(x) >= 0.005 ? 'nk-dif' : '') + '">' + NomCalc.m(x) + '</td></tr>';
+            });
+        });
+        $('#nkEmpDif tbody').html(h || '<tr><td colspan="6" class="text-center nk-ok">Todos los empleados dan igual que en Microsip.</td></tr>');
+    },
     fnResumen: function (s) {
         var pct = function (a, b) { return b ? Math.round(a * 1000 / b) / 10 : 0; };
         var tarjeta = function (titulo, valor, sub, color) {
@@ -52,7 +112,7 @@ var NomCalc = {
             tarjeta('Empleados', s.empleados, 'Nómina al ' + s.periodo + ' · ' + s.nominasDelMes + ' nómina(s) en el mes', '#1976d2') +
             tarjeta('ISR igual a Microsip', s.isrOk + ' de ' + s.empleados + ' (' + pct(s.isrOk, s.empleados) + '%)', 'Sistema $' + NomCalc.m(s.isrSis) + ' · Microsip $' + NomCalc.m(s.isrMs), ci) +
             tarjeta('IMSS igual a Microsip', s.imssOk + ' de ' + s.empleados + ' (' + pct(s.imssOk, s.empleados) + '%)', 'Sistema $' + NomCalc.m(s.imssSis) + ' · Microsip $' + NomCalc.m(s.imssMs), cm) +
-            tarjeta('Tarifas usadas', s.anioTarifa, 'Tolerancia de 2 centavos', '#555')
+            tarjeta('Tarifas usadas', s.anioTarifa, 'Comparación al centavo', '#555') + NomCalc.fnAvisos(s.avisos)
         ).show();
     },
 
@@ -79,5 +139,6 @@ $(function () {
     NomCalc.fnEmpresas();
     $('#nkEmpresa').on('change', function () { try { localStorage.setItem('nkEmpresa', $(this).val()); } catch (e) {} NomCalc.fnNominas(); });
     $('#nkComparar').on('click', NomCalc.fnComparar);
-    $('#nkSoloDif').on('change', NomCalc.fnPintar);
+    $('#nkCompleto').on('click', NomCalc.fnCompleto);
+    $('#nkSoloDif').on('change', function () { NomCalc.fnPintar(); NomCalc.fnPintarCompleto(); });
 });

@@ -51,6 +51,22 @@ class NominaCalculo extends CI_Controller {
         }
     }
 
+    /** Cálculo completo (todos los conceptos) de una nómina de Microsip, comparado renglón por renglón. */
+    public function conceptos()
+    {
+        ini_set('max_execution_time', 0);
+        $empresa = (int) $this->input->post('empresa');
+        $nomina = (int) $this->input->post('nomina');
+        if (!$empresa || !$nomina) { $this->json(array('exito' => 0, 'mensaje' => 'Elige empresa y nómina.')); return; }
+        try {
+            $r = $this->NominaModel->compararConceptos($empresa, $nomina);
+            $r['exito'] = 1;
+            $this->json($r);
+        } catch (Exception $e) {
+            $this->json(array('exito' => 0, 'mensaje' => $e->getMessage()));
+        }
+    }
+
     private function json($d)
     {
         $this->output->set_content_type('application/json')->set_output(json_encode($d));

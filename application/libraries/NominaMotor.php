@@ -181,6 +181,196 @@ class NominaMotor {
         return array('obrero' => round($to, 2), 'patron' => round($tp, 2), 'detalle' => $det);
     }
 
+    // ======================= Cálculo completo del pago =======================
+
+    /**
+     * Bases del IMSS del periodo como las arma Microsip (PAGOS_NOMINA.SBC_*):
+     * cuota fija = UMA × días; excedente, prestaciones en dinero e INFONAVIT = SBC × días;
+     * invalidez y vida, cesantía, retiro y riesgo = SBC × (días − ausentismos).
+     * $sbc puede ser un número o tramos [['sbc' => , 'dias' => ], ...] cuando el SBC cambió dentro del
+     * periodo (bimestre nuevo, aumento): los días antes del cambio van con el SBC anterior y los ausentismos
+     * se descuentan del último tramo.
+     */
+    public function basesImss($sbc, $diasCot, $ausencias = 0, $incapacidad = 0)
+    {
+        $uma = $this->parametro('UMA');
+        $d = max((float) $diasCot - (float) $incapacidad, 0);
+        $tramos = is_array($sbc) ? $sbc : array(array('sbc' => (float) $sbc, 'dias' => $d));
+        $b = array('smdf' => 0, 'exc' => 0, 'din' => 0, 'inf' => 0, 'ivcv' => 0);
+        $resto = $d; $n = count($tramos); $dias = array();
+        foreach (array_values($tramos) as $k => $t) {
+            $dias[$k] = $k === $n - 1 ? $resto : min((float) $t['dias'], $resto);
+            $resto -= $dias[$k];
+        }
+        $ultimo = 0; foreach ($dias as $k => $x) if ($x > 0) $ultimo = $k;   // los ausentismos salen del último tramo con días
+        foreach (array_values($tramos) as $k => $t) {
+            $s = min((float) $t['sbc'], round(25 * $uma, 2)); $x = $dias[$k];
+            $b['smdf'] += self::r2($uma * $x); $b['exc'] += self::r2(max(round($s - 3 * $uma, 2), 0) * $x);
+            $b['din'] += self::r2($s * $x); $b['inf'] += self::r2($s * $x);
+            $b['ivcv'] += self::r2($s * ($k === $ultimo ? max($x - (float) $ausencias, 0) : $x));
+        }
+        foreach ($b as $k => $v) $b[$k] = self::r2($v);
+        $b['ret'] = $b['ivcv']; $b['rie'] = $b['ivcv'];
+        return $b;
+    }
+    /** Redondeo a centavos como en decimal (7.58 × 7.75 = 58.745 → 58.75; en punto flotante da 58.74499…). */
+    public static function r2($v)
+    {
+        return round($v + ($v >= 0 ? 1e-9 : -1e-9), 2);
+    }
+
+    /**
+     * Evalúa una fórmula de concepto de Microsip (CONCEPTOS_NO.EXPRESION): números, + − × ÷, paréntesis,
+     * V("Variable") y C("clave de concepto"). Lanza Exception si trae algo que no conoce (p. ej. "Función").
+     */
+    public function evaluar($expr, array $vars, array $conceptos = array())
+    {
+        $s = trim((string) $expr);
+        if ($s === '') throw new Exception('Sin fórmula');
+        $i = 0;
+        $tok = array();
+        $n = strlen($s);
+        while ($i < $n) {
+            $c = $s[$i];
+            if (ctype_space($c)) { $i++; continue; }
+            if (ctype_digit($c) || $c === '.') {
+                $j = $i; while ($j < $n && (ctype_digit($s[$j]) || $s[$j] === '.')) $j++;
+                $tok[] = array('n', (float) substr($s, $i, $j - $i)); $i = $j; continue;
+            }
+            if (strpos('+-*/()', $c) !== false) { $tok[] = array('o', $c); $i++; continue; }
+            if (preg_match('/\G([VC])\s*\(\s*"([^"]*)"\s*\)/A', $s, $m, 0, $i)) {
+                $nombre = trim($m[2]);
+                if ($m[1] === 'V') {
+                    if (!array_key_exists($nombre, $vars)) throw new Exception('Variable desconocida ' . $nombre);
+                    $tok[] = array('n', (float) $vars[$nombre]);
+                } else {
+                    $tok[] = array('n', isset($conceptos[$nombre]) ? (float) $conceptos[$nombre] : 0.0);
+                }
+                $i += strlen($m[0]); continue;
+            }
+            throw new Exception('Fórmula no soportada: ' . $s);
+        }
+        $p = 0;
+        $v = $this->exprSuma($tok, $p);
+        if ($p !== count($tok)) throw new Exception('Fórmula mal formada: ' . $s);
+        return $v;
+    }
+
+    private function exprSuma(array $t, &$p)
+    {
+        $v = $this->exprProducto($t, $p);
+        while ($p < count($t) && $t[$p][0] === 'o' && ($t[$p][1] === '+' || $t[$p][1] === '-')) {
+            $op = $t[$p++][1]; $w = $this->exprProducto($t, $p);
+            $v = $op === '+' ? $v + $w : $v - $w;
+        }
+        return $v;
+    }
+
+    private function exprProducto(array $t, &$p)
+    {
+        $v = $this->exprFactor($t, $p);
+        while ($p < count($t) && $t[$p][0] === 'o' && ($t[$p][1] === '*' || $t[$p][1] === '/')) {
+            $op = $t[$p++][1]; $w = $this->exprFactor($t, $p);
+            $v = $op === '*' ? $v * $w : ($w == 0 ? 0 : $v / $w);
+        }
+        return $v;
+    }
+
+    private function exprFactor(array $t, &$p)
+    {
+        if ($p >= count($t)) throw new Exception('Fórmula incompleta');
+        $x = $t[$p++];
+        if ($x[0] === 'n') return $x[1];
+        if ($x[1] === '-') return -$this->exprFactor($t, $p);
+        if ($x[1] === '+') return $this->exprFactor($t, $p);
+        if ($x[1] === '(') {
+            $v = $this->exprSuma($t, $p);
+            if ($p >= count($t) || $t[$p][1] !== ')') throw new Exception('Falta cerrar paréntesis');
+            $p++;
+            return $v;
+        }
+        throw new Exception('Fórmula mal formada');
+    }
+
+    /**
+     * Calcula los conceptos de un pago como Microsip (percepciones y deducciones, sin ISR ni IMSS).
+     * $e: sd, sh (salario por hora), sbc, diasPeriodo, diasTrab, diasVac, horasExt, septimos (séptimos por periodo)
+     * $conceptos: lista en el orden de cálculo; cada uno con
+     *   clave, naturaleza P/R, tipoCalc ($ F D H %), idInterno, tipoSat, exencion (G T E A I t), diasExentos,
+     *   expresion, cuota (de la excepción o del concepto periódico), importe (capturado, solo para tipo $),
+     *   exentoPrevio (exento ya dado en el año para los de tope anual)
+     * @return array clave => [unidades, importe, gravable, exento, origen] (origen: calculado / capturado / microsip)
+     */
+    public function calcularPago(array $e, array $conceptos)
+    {
+        $sd = (float) $e['sd']; $sh = (float) $e['sh'];
+        $uma = $this->parametro('UMA'); $sm = $this->parametro('SALARIO_MINIMO');
+        $dt = (float) $e['diasTrab']; $dv = (float) $e['diasVac'];
+        $di = isset($e['diasIncap']) ? (float) $e['diasIncap'] : 0.0;   // la incapacidad no le quita el séptimo
+        $conSeptimo = false; foreach ($conceptos as $c) if ((string) $c['idInterno'] === '2') $conSeptimo = true;   // en una baja a media semana no hay séptimo
+        $dp = (float) $e['diasPeriodo'] > 0 ? (float) $e['diasPeriodo'] : 7;
+        $septimos = isset($e['septimos']) ? (float) $e['septimos'] : round($dp / 7, 6);
+        $r = array(); $imp = array(); $grav = 0.0; $exen = 0.0;
+        $vars = array('SalDia' => $sd, 'SalDiaInteg' => (float) $e['sbc'], 'DiasTrabNom' => $dt, 'DiasVacNom' => $dv,
+                      'DiasHrsTrabNom' => $dt, 'DiasPeriodo' => $dp, 'SeguroInfonavit' => isset($e['seguroInfonavit']) ? (float) $e['seguroInfonavit'] : 0.0,
+                      'SalDiaAguinaldoVariable' => 0.0, 'SalMin' => $sm, 'UMA' => $uma);
+        foreach ($conceptos as $c) {
+            $u = 0.0; $i = null; $origen = 'calculado'; $crudo = null;
+            $vars['MontoCapturado'] = (float) $c['cuota'];
+            $vars['PercepGravNom'] = $grav; $vars['PercepExenNom'] = $exen;
+            try {
+                switch ((string) $c['idInterno']) {
+                    case '1':   // sueldo = días trabajados menos su parte de séptimo (como Microsip: total a centavos − séptimo a centavos)
+                        $sep = $conSeptimo ? round(($dt + $dv + $di) / $dp * $septimos, 2) : 0.0;   // unidades del séptimo a 2 decimales (faltas por horas)
+                        $u = round($dt - $sep, 6); $i = round($sd * $dt, 2) - round($sd * $sep, 2); break;
+                    case '2':   // séptimo día proporcional a lo trabajado y vacaciones
+                        $u = round(($dt + $dv + $di) / $dp * $septimos, 2); $i = $sd * $u; break;
+                    case '3':
+                        $u = $dv; $i = $sd * $dv; break;
+                    case '4':   // horas extra: dobles hasta 9 a la semana, las demás triples
+                        $h = (float) $e['horasExt']; $u = $h;
+                        $dob = min($h, 9 * $dp / 7); $tri = max($h - $dob, 0);
+                        $crudo = $dob * $sh * 2 + $tri * $sh * 3;
+                        $i = round($dob * $sh * 2, 2) + round($tri * $sh * 3, 2); break;
+                    case '5':   // horas especiales (triples), todas gravadas
+                        $u = isset($e['horasEsp']) ? (float) $e['horasEsp'] : 0.0; $i = round($u * $sh * 3, 2); break;
+                    default:
+                        if ($c['idInterno'] !== null && $c['idInterno'] !== '') throw new Exception('Interno ' . $c['idInterno']);
+                        if ($c['tipoCalc'] === '$') { $i = (float) $c['importe']; $origen = 'capturado'; break; }
+                        $v = $this->evaluar($c['expresion'], $vars, $imp);
+                        if ($c['tipoCalc'] === '%') $i = $v * (float) $c['cuota'] / 100;
+                        elseif ($c['tipoCalc'] === 'D' || $c['tipoCalc'] === 'H') throw new Exception('Por unidades');
+                        else $i = $v;
+                }
+            } catch (Exception $ex) {
+                $i = null;
+            }
+            if ($i === null) { $origen = 'microsip'; $i = (float) $c['importe']; $u = (float) (isset($c['unidades']) ? $c['unidades'] : 0); }
+            $i = round($i, 2);
+            // Exención de ISR (solo percepciones)
+            $x = 0.0;
+            if ($c['naturaleza'] === 'P') {
+                switch ($c['exencion']) {
+                    case 'T': $x = $i; break;
+                    case 'E':   // horas extra (art. 93-I LISR): todo si gana el mínimo; si no, 50% hasta 5 UMA por semana; las triples (interno 5) gravan
+                        if ((string) $c['idInterno'] === '5') { $x = 0.0; break; }
+                        $x = $sd <= $sm ? $i : min(round(($crudo !== null ? $crudo : $i) / 2, 2), round(5 * $uma * $dp / 7, 2)); break;   // mitad del importe sin redondear
+                    case 'A':   // tope anual en UMA (prima vacacional 15, aguinaldo 30, prima dominical según el concepto)
+                        $x = max(min($i, round((float) $c['diasExentos'] * $uma - (float) $c['exentoPrevio'], 2)), 0); break;
+                    case 'G': $x = 0.0; break;
+                    default:    // otros (indemnización, etc.): como lo dejó Microsip
+                        $x = isset($c['exentoMicrosip']) ? (float) $c['exentoMicrosip'] : 0.0;
+                        if ($origen === 'calculado') $origen = 'exencion-microsip';
+                }
+                $grav += $i - $x; $exen += $x;
+            }
+            $imp[trim($c['clave'])] = $i;
+            $r[trim($c['clave'])] = array('unidades' => round($u, 4), 'importe' => $i, 'gravable' => round($c['naturaleza'] === 'P' ? $i - $x : $i, 2),
+                                          'exento' => round($x, 2), 'origen' => $origen);
+        }
+        return $r;
+    }
+
     /**
      * Cuotas IMSS del periodo.
      * @param float $sbc salario base de cotización diario

@@ -3,7 +3,8 @@
         <div class="row">
             <div class="col-12">
                 <h4 class="card-title"><i class="fa fa-calculator"></i> Cálculo de nómina <span class="badge badge-danger" style="font-size:11px;">Solo administrador</span></h4>
-                <p class="text-muted">Etapa 1: el sistema <b>recalcula el ISR y el IMSS</b> de una nómina ya hecha en Microsip (con las mismas percepciones, días y SBC) y muestra en qué empleados no da igual. Sirve para afinar el cálculo hasta que cuadre al centavo antes de dejar Microsip.</p>
+                <p class="text-muted">El sistema recalcula una nómina ya hecha en Microsip y muestra en qué empleados no da igual, para afinar el cálculo hasta que cuadre al centavo antes de dejar Microsip.
+                    <b>Calcular y comparar</b>: solo ISR e IMSS (con las percepciones de Microsip). <b>Cálculo completo</b>: con las mismas entradas que recibió Microsip (días, faltas, vacaciones, horas extra, conceptos asignados e importes capturados) calcula todos los conceptos, exentos, bases del IMSS, ISR y neto.</p>
 
                 <div class="card"><div class="card-body">
                     <div class="nk-fila">
@@ -12,13 +13,38 @@
                         <label class="mb-0">Nómina de Microsip:</label>
                         <select class="form-control form-control-sm" id="nkNomina" style="max-width:330px;"></select>
                         <button type="button" class="btn btn-info btn-sm" id="nkComparar"><i class="fa fa-balance-scale"></i> Calcular y comparar</button>
+                        <button type="button" class="btn btn-success btn-sm" id="nkCompleto"><i class="fa fa-list-alt"></i> Cálculo completo</button>
                         <label class="mb-0 ml-2"><input type="checkbox" id="nkSoloDif" checked> Solo con diferencia</label>
                     </div>
                 </div></div>
 
                 <div id="nkResumen" class="row" style="display:none;"></div>
 
-                <div class="card"><div class="card-body">
+                <div class="card" id="nkCardCompleto" style="display:none;"><div class="card-body">
+                    <div class="row">
+                        <div class="col-lg-6">
+                            <h5>Por concepto</h5>
+                            <div class="table-responsive nk-scroll">
+                                <table class="table table-sm table-hover table-striped nk-tabla" id="nkConceptos">
+                                    <thead><tr><th>Clave</th><th>Concepto</th><th title="calculado = lo calcula el sistema; capturado = importe capturado (entrada); microsip = aún se toma de Microsip">Origen</th>
+                                        <th class="text-right">Iguales</th><th class="text-right">Sistema</th><th class="text-right">Microsip</th><th class="text-right">Dif.</th></tr></thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="col-lg-6">
+                            <h5>Empleados con diferencia</h5>
+                            <div class="table-responsive nk-scroll">
+                                <table class="table table-sm table-hover table-striped nk-tabla" id="nkEmpDif">
+                                    <thead><tr><th>Núm.</th><th>Nombre</th><th>Concepto</th><th class="text-right">Sistema</th><th class="text-right">Microsip</th><th class="text-right">Dif.</th></tr></thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div></div>
+
+                <div class="card" id="nkCardIsr"><div class="card-body">
                     <div class="table-responsive nk-scroll">
                         <table class="table table-sm table-hover table-striped nk-tabla" id="nkTabla">
                             <thead><tr>
