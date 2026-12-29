@@ -20,6 +20,7 @@
  *   simsueldos = Simulación de cambio de sueldos: nuevo salario diario, por hora e integrado con un aumento (NominaReportesModel::simulacionSueldos)
  *   ctrvenc    = Contratos LFT vencidos (último contrato de cada empleado) / ctremp = Contratos LFT de los empleados (NominaReportesModel::contratosLft)
  *   viaticos   = Viáticos: entregas, comprobaciones y saldo por comprobar (NominaReportesModel::viaticos) / cfdiviat = CFDI cancelados de viáticos (::cfdiViaticos)
+ *   pctinteg   = Actualizar porcentajes de integración (vista previa): % nuevo por antigüedad y SDI (NominaReportesModel::porcentajesIntegracion)
  *   cfdicancel = CFDI cancelados de pagos de nómina, por fecha de cancelación (NominaReportesModel::cfdiCancelados)
  */
 $m = function ($v) { return $v === null || $v === '' ? '' : number_format((float) $v, 2); };
@@ -28,7 +29,7 @@ $fe = function ($v) { return $v ? date('d/m/Y', strtotime($v)) : ''; };
 $h = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); };
 $tipos = array('N' => 'Ordinaria', 'A' => 'Aguinaldo', 'L' => 'Liquidación', 'R' => 'Reparto de utilidades', 'I' => 'Indemnización');
 $formas = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
-$titulos = array('viaticos' => 'Viáticos', 'cfdiviat' => 'CFDI cancelados de viáticos', 'ctrvenc' => 'Contratos LFT vencidos', 'ctremp' => 'Contratos LFT de los empleados', 'relperiodo' => 'Relaciones de nómina', 'simsueldos' => 'Simulación de cambio de sueldos', 'moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
+$titulos = array('pctinteg' => 'Actualizar porcentajes de integración (vista previa)', 'viaticos' => 'Viáticos', 'cfdiviat' => 'CFDI cancelados de viáticos', 'ctrvenc' => 'Contratos LFT vencidos', 'ctremp' => 'Contratos LFT de los empleados', 'relperiodo' => 'Relaciones de nómina', 'simsueldos' => 'Simulación de cambio de sueldos', 'moneda' => 'Desglose de moneda', 'pagos' => 'Relación de pagos de nómina', 'relaciones' => 'Relaciones de la nómina',
     'aguinaldo' => 'Determinación de los días de aguinaldo', 'impuestos' => 'Impuestos de nómina', 'subsidio' => 'Subsidio para el empleo', 'auxiliares' => 'Auxiliares de los empleados', 'ahorro' => 'Ahorro de los empleados', 'incidencias' => 'Incidencias', 'ptu' => 'PTU del ejercicio', 'cfdicancel' => 'CFDI cancelados de pagos de nómina', 'ptudet' => 'Determinación del reparto de utilidades', 'vacaciones' => 'Períodos vacacionales', 'riesgos' => 'Declaración anual de riesgos de trabajo', 'isranual' => 'Impuesto anual de los empleados', 'periodicos' => 'Relaciones de conceptos periódicos');
 $porPeriodo = isset($periodo);
 $o = $opciones; $n = $nomina; $titulo = $titulos[$reporte];
@@ -85,12 +86,13 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
             <?php } elseif ($reporte === 'periodicos') { ?><div>Empleados <?php echo $periodicos['estatus'] === 'A' ? 'activos' : ($periodicos['estatus'] === 'AI' ? 'activos e inactivos' : 'activos, inactivos y bajas'); ?><?php echo $periodicos['suspendidos'] ? ', incluye suspendidos' : ', sin suspendidos'; ?><?php echo $periodicos['vencidos'] ? ' y vigencias terminadas' : ''; ?> — al <?php echo date('d/m/Y'); ?></div>
             <?php } elseif ($reporte === 'simsueldos') { $SI = $simulacion; ?><div>Empleados <?php echo $SI['estatus'] === 'AI' ? 'activos e inactivos' : 'activos'; ?> — aumento: <b><?php echo $SI['tipo'] === 'P' ? number_format($SI['valor'], 2) . ' %' : ($SI['tipo'] === 'I' ? '$' . number_format($SI['valor'], 2) . ' diarios' : 'llevar al salario mínimo'); ?></b><?php echo $SI['minimo'] > 0 ? ' — salario mínimo garantizado $' . number_format($SI['minimo'], 2) : ''; ?><?php echo $SI['tope'] > 0 ? ' — solo a quien gana hasta $' . number_format($SI['tope'], 2) : ''; ?><?php echo array('c' => '', 'p' => ' — redondeo al peso', 's' => ' — redondeo al peso superior')[$SI['redondeo']]; ?></div>
             <?php } elseif ($reporte === 'vacaciones') { ?><div>Al <?php echo $fe($vacaciones['corte']); ?> — <?php echo $vacaciones['periodos'] > 0 ? ($vacaciones['periodos'] == 1 ? 'el último período' : 'los ' . (int) $vacaciones['periodos'] . ' últimos períodos') : 'todos los períodos'; ?></div>
+            <?php } elseif ($reporte === 'pctinteg') { ?><div>Al <?php echo $fe($intOpc['corte']); ?> — empleados <?php echo $intOpc['estatus'] === 'AI' ? 'activos e inactivos' : 'activos'; ?><?php echo $intOpc['soloCambios'] ? ', solo los que cambian' : ''; ?></div>
             <?php } elseif ($reporte === 'ctrvenc' || $reporte === 'ctremp') { $CL = $contratosLft; ?><div><?php echo $CL['vencidos'] ? 'Vencidos al ' . $fe($CL['corte']) . ($CL['dias'] ? ' y los que vencen en los próximos ' . (int) $CL['dias'] . ' días' : '') : 'Estado al ' . $fe($CL['corte']); ?> — empleados <?php echo $CL['estatus'] === 'A' ? 'activos' : ($CL['estatus'] === 'AI' ? 'activos e inactivos' : 'activos, inactivos y bajas'); ?></div>
             <?php } elseif ($reporte === 'ptu') { ?><div>Ejercicio de pago <?php echo (int) $ejercicio; ?> (nóminas de reparto de utilidades)</div>
             <?php } else { ?><div>Nómina <?php echo $h(isset($tipos[$n['tipo']]) ? $tipos[$n['tipo']] : $n['tipo']); ?> <?php echo $h($n['frecuencia']); ?>
                 <?php if ($n['del']) { ?>del <?php echo $fe($n['del']); ?> al <?php echo $fe($n['al']); ?><?php } ?></div><?php } ?>
             <?php if ($grupoTexto) { ?><div><?php echo $h($grupoTexto); ?></div><?php } ?></div>
-        <div style="text-align:right"><?php if (!$porPeriodo && !in_array($reporte, array('ptu', 'vacaciones', 'riesgos', 'isranual', 'periodicos', 'simsueldos', 'ctrvenc', 'ctremp'), true)) { ?>Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br><?php } ?>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
+        <div style="text-align:right"><?php if (!$porPeriodo && !in_array($reporte, array('ptu', 'vacaciones', 'riesgos', 'isranual', 'periodicos', 'simsueldos', 'ctrvenc', 'ctremp', 'pctinteg'), true)) { ?>Fecha de pago: <b><?php echo $fe($n['pago']); ?></b><br><?php } ?>Impreso: <?php echo date('d/m/Y H:i'); ?></div>
     </div>
 
 <?php /* =================== DESGLOSE DE MONEDA =================== */ if ($reporte === 'moneda') {
@@ -938,6 +940,45 @@ foreach ($empleados as $e) $grupos[$clave ? (string) $e[$clave] : ''][] = $e;
     </table>
     <?php } elseif ($CVL) { ?><div class="sec">Resumen</div><div><?php echo (int) $CVT['n']; ?> cancelaciones por <?php echo $m($CVT['importe']); ?></div><?php } ?>
     <div class="nota">Cancelaciones de entregas o comprobaciones de viáticos registradas en Microsip con fecha dentro del período, con el UUID del timbre cancelado.</div>
+<?php } ?>
+<?php /* =================== ACTUALIZAR PORCENTAJES DE INTEGRACIÓN (vista previa) =================== */ if ($reporte === 'pctinteg') {
+    $IL = $integracion; $IO = $intOpc; $IT = $IO['totales'];
+    $p3 = function ($v) { return $v === null ? '' : number_format((float) $v, 3); };
+    $gruposInt = array();
+    foreach ($IL as $x) $gruposInt[$porDepto ? (string) $x['departamento'] : ''][] = $x;
+    if (!$IL) { ?><div class="nota" style="color:#060"><?php echo $IO['soloCambios'] ? 'Todos los empleados tienen el porcentaje de integración que les corresponde.' : 'No hay empleados.'; ?></div><?php }
+    if ($IL && !$o['soloTotales']) { $primero = true;
+        foreach ($gruposInt as $g => $lista) {
+            if ($porDepto) { ?><div class="grupo<?php echo !$primero && $o['paginaNueva'] ? ' salto' : ''; ?>">Departamento: <?php echo $h($g !== '' ? $g : '(sin departamento)'); ?></div><?php } ?>
+    <table class="chica">
+        <thead><tr><th style="width:55px">Número</th><th>Nombre</th><th>Ingreso</th><th class="n">Años</th><th class="n">Año en curso</th><th class="n">Vac.</th><th class="n">Prima</th><th class="n">Aguin.</th>
+            <th class="n">% actual</th><th class="n">% nuevo</th><th class="n">Salario diario</th><th class="n">SDI actual</th><th class="n">SDI nuevo</th><th class="n">Diferencia</th><th>Le corresponde desde</th><th>Observaciones</th></tr></thead>
+        <?php $dg = 0; foreach ($lista as $x) { $dg += $x['cambia'] ? $x['dif'] : 0; ?>
+        <tr<?php echo !$x['cambia'] ? ' style="color:#888"' : ''; ?>><td><?php echo $h($x['numero']); ?></td><td><?php echo $h($x['nombre']); ?><?php echo $x['estatus'] !== 'A' ? ' (inactivo)' : ''; ?></td>
+            <td><?php echo $fe($x['ingreso']); ?></td><td class="n"><?php echo (int) $x['anios']; ?></td><td class="n"><?php echo (int) $x['curso']; ?></td>
+            <td class="n"><?php echo $u($x['vac']); ?></td><td class="n"><?php echo $x['prima'] === null ? '' : $u($x['prima']) . '%'; ?></td><td class="n"><?php echo $u($x['agui']); ?></td>
+            <td class="n"><?php echo $p3($x['pct']); ?></td><td class="n"><?php echo $x['cambia'] ? '<b>' . $p3($x['pctNuevo']) . '</b>' : $p3($x['pctNuevo']); ?></td>
+            <td class="n"><?php echo $m($x['sd']); ?></td><td class="n"><?php echo $m($x['sdi']); ?></td><td class="n"><?php echo $x['cambia'] ? '<b>' . $m($x['sdiNuevo']) . '</b>' : $m($x['sdiNuevo']); ?></td>
+            <td class="n"><?php echo $x['cambia'] && $x['dif'] != 0 ? $m($x['dif']) : ''; ?></td><td><?php echo $x['cambia'] ? $fe($x['desde']) : ''; ?></td><td><?php echo $h(implode(', ', $x['obs'])); ?></td></tr>
+        <?php } ?>
+        <tr class="tot"><td></td><td colspan="12"><?php echo $porDepto ? 'Total del departamento' : 'Total'; ?> (<?php echo count($lista); ?> empleados)</td><td class="n"><?php echo $m($dg); ?></td><td colspan="2"></td></tr>
+    </table>
+    <?php $primero = false; } } ?>
+    <div class="sec<?php echo !$o['soloTotales'] && $o['paginaNueva'] ? ' salto' : ''; ?>">Resumen</div>
+    <table class="chica" style="width:auto">
+        <tr><td>Empleados revisados</td><td class="n"><?php echo (int) $IT['revisados']; ?></td></tr>
+        <tr><td>Con porcentaje por actualizar</td><td class="n"><b><?php echo (int) $IT['cambian']; ?></b></td></tr>
+        <tr><td style="padding-left:14px">suben</td><td class="n"><?php echo (int) $IT['suben']; ?></td></tr>
+        <tr><td style="padding-left:14px">bajan</td><td class="n"><?php echo (int) $IT['bajan']; ?></td></tr>
+        <?php if ($IT['sinTabla']) { ?><tr><td>Sin tabla de antigüedades</td><td class="n"><?php echo (int) $IT['sinTabla']; ?></td></tr><?php } ?>
+        <?php if ($IT['topados']) { ?><tr><td>SDI topado a 25 UMA</td><td class="n"><?php echo (int) $IT['topados']; ?></td></tr><?php } ?>
+        <tr class="tot"><td>Diferencia diaria de SDI (los que cambian)</td><td class="n"><?php echo $m($IT['difSdi']); ?></td></tr>
+    </table>
+    <div class="nota">Vista previa: no cambia nada en Microsip. % de integración = (días de aguinaldo + días de vacaciones × prima vacacional) ÷ 365, con los días del año de servicio
+        en curso al <?php echo $fe($IO['corte']); ?> según la tabla de antigüedades del empleado, truncado a 3 decimales como lo guarda Microsip. SDI nuevo = salario diario × (1 + % nuevo)
+        + la parte variable que ya trae<?php echo $IO['uma'] ? ', con tope de 25 UMA ($' . number_format($IO['topeSdi'], 2) . ')' : ''; ?>. "Le corresponde desde" es el aniversario en que el empleado entró al renglón de la tabla
+        que le toca (si la tabla se cambió después, como con la reforma de vacaciones de 2023, cuenta desde ese cambio); el aviso de modificación al IMSS va dentro de los 5 días hábiles siguientes. Para aplicarlo, en Microsip:
+        Herramientas &gt; Actualizar porcentajes de integración.</div>
 <?php } ?>
 </div>
 </body></html>

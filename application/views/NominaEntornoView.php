@@ -18,7 +18,7 @@ $repHechos = array('Listado de la nómina' => 'listado', 'Listado de la nómina 
     'Relación de pagos de nómina' => 'pagos', 'Relaciones de la nómina' => 'relaciones',
     'Determinación de los días de aguinaldo' => 'aguinaldo', 'Impuestos de nómina' => 'impuestos', 'Subsidio para el empleo' => 'subsidio', 'Auxiliares de los empleados' => 'auxiliares', 'Ahorro de los empleados' => 'ahorro', 'Incidencias' => 'incidencias', 'PTU del ejercicio' => 'ptu', 'Empleados' => 'empleados', 'CFDI cancelados de pagos de nómina' => 'cfdicancel', 'Determinación del reparto de utilidades' => 'ptudet', 'Períodos vacacionales' => 'vacaciones', 'Declaración anual de riesgos de trabajo' => 'riesgos', 'Impuesto anual de los empleados' => 'isranual', 'Relaciones de conceptos periódicos' => 'periodicos', 'Simulación de cambio de sueldos' => 'simsueldos', 'Relaciones de nómina' => 'relperiodo', 'Contratos LFT vencidos' => 'ctrvenc', 'Contratos LFT de los empleados' => 'ctremp', 'Viáticos' => 'viaticos', 'CFDI cancelados de viáticos' => 'cfdiviat');
 // Herramientas que se generan desde el diálogo de los reportes (archivos para descargar)
-$herrRep = array('Exportar comprobantes fiscales digitales' => 'xmlcfdi');
+$herrRep = array('Exportar comprobantes fiscales digitales' => 'xmlcfdi', 'Actualizar porcentajes de integración' => 'pctinteg');
 $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de la empresa' => 'NominaCatalogos');
 ?>
 <style>
@@ -330,6 +330,10 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <span>Períodos:</span><select name="periodosVac" class="form-control form-control-sm" style="width:auto"><option value="1">El último</option><option value="2">Los 2 últimos</option><option value="3" selected>Los 3 últimos</option><option value="5">Los 5 últimos</option><option value="0">Todos</option></select>
                     <select name="estatusVac" class="form-control form-control-sm" style="width:auto"><option value="A">Activos</option><option value="AI">Activos e inactivos</option></select>
                     <label class="mb-0"><input type="checkbox" name="soloPendientes" value="1"> Solo con días pendientes</label></div>
+                <div class="d-flex align-items-center flex-wrap mb-2" data-rep="pctinteg" style="gap:6px 10px"><span>Al</span><input type="date" name="cortePi" id="msRepCortePi" class="form-control form-control-sm" style="width:auto">
+                    <select name="estatusPi" class="form-control form-control-sm" style="width:auto"><option value="A">Activos</option><option value="AI">Activos e inactivos</option></select>
+                    <label class="mb-0"><input type="checkbox" name="soloCambiosPi" value="1" checked> Solo los que cambian</label>
+                    <span style="color:#555">Vista previa: no cambia nada en Microsip.</span></div>
                 <div class="d-flex align-items-center flex-wrap mb-2" data-rep="xmlcfdi" style="gap:6px 10px"><span>Tipo de nómina:</span>
                     <select name="tipoXml" class="form-control form-control-sm" style="width:auto"><option value="">Todas</option><option value="N">Ordinaria</option><option value="A">Aguinaldo</option><option value="L">Liquidación</option><option value="R">Reparto de utilidades</option></select>
                     <span style="color:#555">Se descarga un ZIP con el XML timbrado de cada recibo (tal como lo guarda Microsip) y un índice en CSV.</span></div>
@@ -346,10 +350,10 @@ $hechos = array('Simular pagos de nómina' => 'NominaCalculo', 'Preferencias de 
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="conceptos" value="1" checked> Conceptos</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="moneda" value="1"> Desglose de moneda</label>
                     <label class="mb-0" data-rep="listado"><input type="checkbox" name="obligaciones" value="1"> Obligaciones patronales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual periodicos simsueldos relperiodo ctrvenc ctremp viaticos cfdiviat"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
-                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual periodicos simsueldos relperiodo ctrvenc ctremp viaticos cfdiviat"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual periodicos simsueldos relperiodo ctrvenc ctremp viaticos cfdiviat pctinteg"><input type="checkbox" name="soloTotales" value="1"> Sólo totales</label>
+                    <label class="mb-0" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu cfdicancel ptudet vacaciones isranual periodicos simsueldos relperiodo ctrvenc ctremp viaticos cfdiviat pctinteg"><input type="checkbox" name="paginaNueva" value="1"> <span id="msRepPagNueva">Página nueva</span></label>
                 </div>
-                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu empleados cfdicancel ptudet vacaciones isranual periodicos simsueldos relperiodo ctrvenc ctremp viaticos cfdiviat"><span class="mr-2">Orden del reporte:</span>
+                <div class="d-flex align-items-center mt-2" data-rep="listado moneda pagos relaciones aguinaldo impuestos subsidio auxiliares ahorro incidencias ptu empleados cfdicancel ptudet vacaciones isranual periodicos simsueldos relperiodo ctrvenc ctremp viaticos cfdiviat pctinteg"><span class="mr-2">Orden del reporte:</span>
                     <select name="orden" id="msRepOrden" class="form-control form-control-sm" style="width:auto">
                         <option value="numero">Por número</option><option value="nombre">Por nombre</option><option value="departamento">Por departamento</option>
                         <option value="cuenta">Por cuenta bancaria (cheques y transferencias)</option></select></div>

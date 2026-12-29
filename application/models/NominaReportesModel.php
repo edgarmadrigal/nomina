@@ -1230,6 +1230,83 @@ class NominaReportesModel extends CI_Model {
         return array('periodo' => array('del' => $del, 'al' => $al), 'comprobantes' => $lista);
     }
 
+    /**
+     * Actualizar porcentajes de integración (herramienta de Microsip), solo como vista previa: no cambia nada en Microsip.
+     * % de integración = (días de aguinaldo + días de vacaciones × prima vacacional) / 365 × 100 del año de servicio EN CURSO
+     * (años cumplidos + 1, fila de TABLAS_NO_DET con LIMITE_INFERIOR <= ese año), truncado a 3 decimales como lo guarda Microsip
+     * (validado: coincide con el % actual de 790 de 859 empleados activos en 6 empresas; los demás tienen el aniversario sin actualizar).
+     * SDI nuevo = SD × (1 + % nuevo / 100) + la parte variable que ya trae, con tope de 25 UMA.
+     * $o: corte (Y-m-d), estatus (A | AI), soloCambios, grupo/valor, orden.
+     */
+    public function porcentajesIntegracion($empresa, array $o)
+    {
+        $corte = !empty($o['corte']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $o['corte']) ? $o['corte'] : date('Y-m-d');
+        $w = str_replace('p.', 'e.', self::filtroGrupo($o));
+        $est = isset($o['estatus']) && $o['estatus'] === 'AI' ? 'AI' : 'A';
+        $w .= $est === 'AI' ? " AND e.ESTATUS IN ('A', 'I')" : " AND e.ESTATUS = 'A'";
+        $vig = array();
+        foreach ($this->oq($empresa, "SELECT s.ZONA AS Z, s.FECHA_VIGENCIA AS F, s.SALARIO_DIARIO AS SD FROM SALARIOS_MIN s WHERE s.FECHA_VIGENCIA <= '$corte' ORDER BY s.ZONA, s.FECHA_VIGENCIA") as $r)
+            $vig[trim($r['Z'])] = array('fecha' => self::f($r['F']), 'sd' => (float) $r['SD']);
+        $uma = isset($vig['U']) ? $vig['U'] : null;
+        $topeSdi = $uma ? round(25 * $uma['sd'], 2) : 0;
+        $rows = $this->oq($empresa, "SELECT TRIM(e.NUMERO) AS NUMERO, e.NOMBRE_COMPLETO AS NOMBRE, e.ESTATUS AS EST, e.FECHA_INGRESO AS FING, e.TABLA_ANTIG_ID AS TABLA, " .
+            "e.SALARIO_DIARIO AS SD, e.SALARIO_INTEG AS SDI, e.PCTJE_INTEG AS PCT, dp.NOMBRE AS DEPTO, " .
+            "(SELECT FIRST 1 i.FECHA FROM INCIDENCIAS i WHERE i.EMPLEADO_ID = e.EMPLEADO_ID AND i.FECHA <= '$corte' ORDER BY i.FECHA DESC, i.INCIDENCIA_ID DESC) AS ULT " .
+            "FROM EMPLEADOS e LEFT JOIN DEPTOS_NO dp ON dp.DEPTO_NO_ID = e.DEPTO_NO_ID WHERE e.FECHA_INGRESO IS NOT NULL AND e.FECHA_INGRESO <= '$corte'$w");
+        $tablas = array(); $nombresTabla = array();
+        foreach ($this->oq($empresa, "SELECT d.TABLA_NO_ID AS T, t.NOMBRE AS N, d.LIMITE_INFERIOR AS LI, d.CUOTA1 AS VAC, d.PCTJE1 AS PRIMA, d.CUOTA2 AS AGUI " .
+                     "FROM TABLAS_NO_DET d JOIN TABLAS_NO t ON t.TABLA_NO_ID = d.TABLA_NO_ID ORDER BY d.TABLA_NO_ID, d.LIMITE_INFERIOR") as $r) {
+            $tablas[(int) $r['T']][] = array('desde' => (float) $r['LI'], 'vac' => (float) $r['VAC'], 'prima' => (float) $r['PRIMA'], 'agui' => (float) $r['AGUI']);
+            $nombresTabla[(int) $r['T']] = self::t($r['N']);
+        }
+        $aniv = function ($ing, $k) {   // k-ésimo aniversario (29 de febrero → 28 en años no bisiestos)
+            $y = (int) substr($ing, 0, 4) + $k; $md = substr($ing, 5);
+            if ($md === '02-29' && !checkdate(2, 29, $y)) $md = '02-28';
+            return $y . '-' . $md;
+        };
+        $lista = array(); $tot = array('revisados' => 0, 'cambian' => 0, 'suben' => 0, 'bajan' => 0, 'sinTabla' => 0, 'topados' => 0, 'difSdi' => 0);
+        foreach ($rows as $r) {
+            $ing = self::f($r['FING']); $tid = (int) $r['TABLA'];
+            $anios = 0; while ($aniv($ing, $anios + 1) <= $corte) $anios++;
+            $curso = $anios + 1;
+            $sd = (float) $r['SD']; $sdi = (float) $r['SDI']; $pct = round((float) $r['PCT'], 3);
+            $x = array('numero' => $r['NUMERO'], 'nombre' => self::t($r['NOMBRE']), 'estatus' => $r['EST'], 'departamento' => self::t($r['DEPTO']), 'ingreso' => $ing,
+                'anios' => $anios, 'curso' => $curso, 'tabla' => isset($nombresTabla[$tid]) ? $nombresTabla[$tid] : '', 'vac' => null, 'prima' => null, 'agui' => null,
+                'pct' => $pct, 'pctNuevo' => null, 'sd' => $sd, 'sdi' => $sdi, 'sdiNuevo' => null, 'dif' => 0, 'desde' => $anios > 0 ? $aniv($ing, $anios) : $ing,
+                'ultimo' => self::f($r['ULT']), 'obs' => array(), 'cambia' => false);
+            $tot['revisados']++;
+            if (!isset($tablas[$tid])) { $x['obs'][] = 'Sin tabla de antigüedades'; $tot['sinTabla']++; if (empty($o['soloCambios'])) $lista[] = $x; continue; }
+            $fila = null;
+            foreach ($tablas[$tid] as $t) if ($t['desde'] <= $curso || $fila === null) $fila = $t;
+            $x['vac'] = $fila['vac']; $x['prima'] = $fila['prima']; $x['agui'] = $fila['agui'];
+            // Le corresponde desde el aniversario en que entró al renglón de la tabla (año en curso = aniversario + 1)
+            $k = max(0, min($anios, (int) $fila['desde'] - 1)); $x['desde'] = $k > 0 ? $aniv($ing, $k) : $ing;
+            $nuevo = floor((($fila['agui'] + $fila['vac'] * $fila['prima'] / 100) / 365 * 100) * 1000 + 1e-7) / 1000;
+            $x['pctNuevo'] = $nuevo;
+            $variable = max(0, round($sdi - round($sd * (1 + $pct / 100), 2), 2));
+            $sdiNuevo = round(round($sd * (1 + $nuevo / 100), 2) + $variable, 2);
+            if ($topeSdi && $sdiNuevo > $topeSdi) { $sdiNuevo = $topeSdi; $x['obs'][] = 'SDI topado (25 UMA)'; $tot['topados']++; }
+            $x['sdiNuevo'] = $sdiNuevo; $x['dif'] = round($sdiNuevo - $sdi, 2);
+            $x['cambia'] = abs($nuevo - $pct) >= 0.0005;
+            if ($x['cambia']) {
+                $tot['cambian']++; if ($nuevo > $pct) $tot['suben']++; else $tot['bajan']++;
+                $tot['difSdi'] += $x['dif'];
+                if ($nuevo > $pct && $x['ultimo'] && $x['ultimo'] >= $x['desde']) $x['obs'][] = 'Tuvo movimiento después del aniversario sin actualizar el %';
+                if ($nuevo < $pct) $x['obs'][] = 'El % actual es mayor que el de la tabla';
+            } elseif (!empty($o['soloCambios'])) continue;
+            $lista[] = $x;
+        }
+        $ord = isset($o['orden']) ? $o['orden'] : 'numero';
+        usort($lista, function ($a, $b) use ($ord) {
+            if ($ord === 'departamento') { $c = strcmp((string) $a['departamento'], (string) $b['departamento']); if ($c) return $c; }
+            return $ord === 'nombre' ? strcmp($a['nombre'], $b['nombre']) : strnatcmp($a['numero'], $b['numero']);
+        });
+        $tot['difSdi'] = round($tot['difSdi'], 2);
+        return array('nomina' => array('id' => 0, 'pago' => $corte, 'del' => null, 'al' => null, 'tipo' => '', 'dias' => 0, 'frecuencia' => ''),
+            'empleados' => array(), 'integracion' => $lista,
+            'intOpc' => array('corte' => $corte, 'estatus' => $est, 'soloCambios' => !empty($o['soloCambios']), 'uma' => $uma, 'topeSdi' => $topeSdi, 'totales' => $tot));
+    }
+
     public static $estatusEmpleado = array('A' => 'Activo', 'I' => 'Inactivo', 'B' => 'Baja');
     public static $estadosCiviles = array('S' => 'Soltero(a)', 'C' => 'Casado(a)', 'D' => 'Divorciado(a)', 'V' => 'Viudo(a)', 'U' => 'Unión libre');
     public static $formasPago = array('E' => 'Efectivo', 'C' => 'Cheque', 'T' => 'Transferencia');
