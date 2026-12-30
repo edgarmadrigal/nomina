@@ -342,12 +342,61 @@ class NominaModel extends CI_Model {
     }
 
     /**
+     * Conceptos periódicos que le tocan a cada empleado de la nómina según sus asignaciones en Microsip, con las
+     * reglas que sigue Microsip:
+     * - CONCEPTOS_EMP: no suspendido y vigente en el periodo (si su importe sale en 0, Microsip no guarda el renglón).
+     * - PRESTAMOS_EMP: activo (o liquidado dentro/después del periodo), con saldo, y que siga corriendo: se descontó en la
+     *   nómina ordinaria anterior del empleado o empieza a retenerse en este periodo (hay préstamos "activos" que
+     *   Microsip ya no descuenta). Un préstamo hoy suspendido cuenta igual que uno activo (Microsip no guarda la fecha de
+     *   suspensión; si lleva tiempo suspendido ya no se descontó la semana anterior). Importe = la cuota sin pasar del saldo.
+     * @return array 'emp' => [EMPLEADO_ID][CONCEPTO_NO_ID] => [cuota, i, origen],
+     *               'asignado' => [EMPLEADO_ID][CONCEPTO_NO_ID] => 1 (alguna vez tuvo la asignación o el préstamo)
+     */
+    public function periodicosSistema($empresaId, $nominaId, $fi, $ff, $fp)
+    {
+        $nominaId = (int) $nominaId; $emp = array(); $asignado = array();
+        foreach ($this->openquery($empresaId, "SELECT ce.EMPLEADO_ID AS EID, ce.CONCEPTO_NO_ID AS CID, ce.CUOTA, ce.SUSPENDIDO AS SUSP, ce.VIGENCIA AS VIG, " .
+                 "ce.FECHA_INI_VIGENCIA AS VINI, ce.FECHA_FIN_VIGENCIA AS VFIN FROM CONCEPTOS_EMP ce " .
+                 "JOIN PAGOS_NOMINA p ON p.EMPLEADO_ID = ce.EMPLEADO_ID AND p.NOMINA_ID = $nominaId") as $x) {
+            $e = (int) $x['EID']; $c = (int) $x['CID'];
+            $asignado[$e][$c] = 1;
+            if ($x['SUSP'] === 'S') continue;
+            if ($x['VIG'] === 'S' && (($x['VINI'] && $this->fecha($x['VINI']) > $ff) || ($x['VFIN'] && $this->fecha($x['VFIN']) < $fi))) continue;
+            $emp[$e][$c] = array('cuota' => (float) $x['CUOTA'], 'i' => (float) $x['CUOTA'], 'origen' => 'periódico');
+        }
+        // nómina ordinaria anterior (para saber qué préstamos siguen corriendo)
+        $ant = $this->openquery($empresaId, "SELECT FIRST 1 n.NOMINA_ID AS ID, n.FECHA_FINAL AS FF FROM NOMINAS n WHERE n.TIPO_NOM = 'N' AND n.FECHA_FINAL < '$fi' ORDER BY n.FECHA_FINAL DESC");
+        $antId = $ant ? (int) $ant[0]['ID'] : 0; $antFf = $ant ? $this->fecha($ant[0]['FF']) : '1900-01-01';
+        foreach ($this->openquery($empresaId, "SELECT pr.PRESTAMO_EMP_ID AS PRID, pr.EMPLEADO_ID AS EID, pr.CONCEPTO_NO_ID AS CID, pr.CUOTA, pr.IMPORTE AS IMP, pr.ESTATUS AS EST, " .
+                 "pr.FECHA_INI_RET AS INI, pr.FECHA_FIN AS FIN, " .
+                 "(SELECT SUM(d.IMPORTE) FROM PAGOS_NOMINA_DET d JOIN PAGOS_NOMINA p2 ON p2.PAGO_NOMINA_ID = d.PAGO_NOMINA_ID JOIN NOMINAS n2 ON n2.NOMINA_ID = p2.NOMINA_ID " .
+                 " WHERE d.PRESTAMO_EMP_ID = pr.PRESTAMO_EMP_ID AND (n2.FECHA_PAGO < '$fp' OR (n2.FECHA_PAGO = '$fp' AND n2.NOMINA_ID < $nominaId))) AS PAG, " .
+                 "(SELECT COUNT(*) FROM PAGOS_NOMINA_DET d JOIN PAGOS_NOMINA p3 ON p3.PAGO_NOMINA_ID = d.PAGO_NOMINA_ID " .
+                 " WHERE d.PRESTAMO_EMP_ID = pr.PRESTAMO_EMP_ID AND p3.NOMINA_ID = $antId) AS ANT " .
+                 "FROM PRESTAMOS_EMP pr JOIN PAGOS_NOMINA p ON p.EMPLEADO_ID = pr.EMPLEADO_ID AND p.NOMINA_ID = $nominaId") as $x) {
+            $e = (int) $x['EID']; $c = (int) $x['CID'];
+            $asignado[$e][$c] = 1;
+            $ini = $this->fecha($x['INI']);
+            if ($ini > $ff) continue;
+            // activo; liquidado dentro o después del periodo; o suspendido (no se sabe desde cuándo: cuenta si se descontó la semana anterior)
+            if (!($x['EST'] === 'A' || ($x['EST'] === 'L' && $x['FIN'] && $this->fecha($x['FIN']) >= $fi) || $x['EST'] === 'S')) continue;
+            if ((int) $x['ANT'] === 0 && $ini <= $antFf) continue;   // no se descontó la semana pasada y no es nuevo: Microsip ya no lo trae
+            $saldo = round((float) $x['IMP'] - (float) $x['PAG'], 2);
+            if ($saldo <= 0.004) continue;
+            $i = min((float) $x['CUOTA'], $saldo);
+            if (isset($emp[$e][$c])) { $emp[$e][$c]['i'] += $i; $emp[$e][$c]['cuota'] += $i; }   // dos préstamos del mismo concepto
+            else $emp[$e][$c] = array('cuota' => $i, 'i' => $i, 'origen' => 'préstamo');
+        }
+        return array('emp' => $emp, 'asignado' => $asignado);
+    }
+    /**
      * Cálculo COMPLETO de una nómina ya hecha en Microsip: con las mismas entradas que recibió Microsip
      * (días trabajados, vacaciones, faltas, horas extra, ausentismos, conceptos asignados con su cuota e
      * importes capturados) el motor calcula cada concepto, el gravable/exento, las bases y cuotas del IMSS
      * y el ISR, y se compara renglón por renglón contra PAGOS_NOMINA_DET.
      * $fuente = 'sistema': días, vacaciones, faltas, horas extra y premios salen del TXT que genera el sistema
-     * (lo demás, conceptos periódicos e importes capturados, todavía de Microsip) y se marca qué entrada no
+     * y los conceptos periódicos y préstamos de las asignaciones del empleado (periodicosSistema); los importes
+     * capturados en la excepción (producción, bonos) todavía de Microsip y se marca qué entrada no
      * coincide con lo que Microsip usó.
      */
     public function compararConceptos($empresaId, $nominaId, $fuente = 'microsip')
@@ -442,9 +491,10 @@ class NominaModel extends CI_Model {
             return ($c['NAT'] === 'P' ? 0 : 10) + $tc;
         };
         // Entradas del sistema (TXT de excepciones) y cómo quedó la excepción en Microsip (importada o tocada a mano)
-        $entradas = null; $excep = array(); $porClave = array(); $porInterno = array();
+        $entradas = null; $excep = array(); $porClave = array(); $porInterno = array(); $periodicos = null; $txtCids = array();
         if ($sistema) {
             $entradas = $this->entradasSistema($empresaId, $fi);
+            $periodicos = $this->periodicosSistema($empresaId, $nominaId, $fi, $ff, $fp);
             foreach ($defs as $id => $c) {
                 $porClave[$c['CL']] = $id;
                 if ($c['II'] !== null && $c['II'] !== '' && !isset($porInterno[$c['II']])) $porInterno[$c['II']] = $id;
@@ -456,6 +506,7 @@ class NominaModel extends CI_Model {
                 $tmp[(int) $x['EID']] = array($fc, $fm);
                 if ($min === null || $fc < $min) $min = $fc;
             }
+            foreach ($entradas['claves'] as $k) if (isset($porClave[$k])) $txtCids[$porClave[$k]] = 1;
             foreach ($tmp as $e => $t) {
                 $excep[$e] = $t[0] > $min + 120 ? 'capturada a mano en Microsip' : ($t[1] > $t[0] + 60 ? 'modificada en Microsip después de importar' : 'importada');
             }
@@ -465,7 +516,7 @@ class NominaModel extends CI_Model {
         foreach ($pagos as $p) {
             $pid = (int) $p['PID']; $eid = (int) $p['EID'];
             $lineas = isset($det[$pid]) ? $det[$pid] : array();
-            $lcalc = $lineas; $entDif = array();
+            $lcalc = $lineas; $entDif = array(); $cero = array(); $entradasPend = false;
             $j = (float) $p['J'] > 0 ? (float) $p['J'] : 8;
             if ($sistema) {
                 if (!isset($entradas['empleados'][$p['NUM']])) { $sinTxt++; $entDif[] = array('campo' => 'Sin renglón en el TXT del sistema', 'sis' => '', 'ms' => ''); }
@@ -510,8 +561,32 @@ class NominaModel extends CI_Model {
                     if ($dt > 0 && !$conSueldo) { $agrega('1'); $agrega('2'); }
                     if ($dv > 0) $agrega('3');
                     if ($t['horasExt'] > 0) $agrega('4');
-                    if (!$entDif) $entradasOk++;
                 }
+                // Conceptos periódicos y préstamos: los que el empleado tiene asignados en Microsip, no los que trae el pago
+                $per = isset($periodicos['emp'][$eid]) ? $periodicos['emp'][$eid] : array();
+                if ((float) $p['DT'] + (float) $p['DV'] <= 0) $per = array();   // sin días pagados Microsip no aplica periódicos
+                $asig = isset($periodicos['asignado'][$eid]) ? $periodicos['asignado'][$eid] : array();
+                foreach ($asig as $cid => $uno) {
+                    if (!isset($defs[$cid]) || isset($txtCids[$cid]) || in_array($defs[$cid]['II'], $aparte, true)) continue;
+                    $tiene = isset($per[$cid]); $enMs = isset($lineas[$cid]);
+                    if ($tiene && $defs[$cid]['TC'] === '$' && abs($per[$cid]['i']) < 0.005) $tiene = false;   // importe fijo en 0: no hay renglón
+                    if (!$tiene && !$enMs) continue;
+                    $nombreP = $defs[$cid]['CL'] . ' ' . trim($defs[$cid]['NOMBRE']);
+                    $puedeCero = $tiene && !$enMs && $defs[$cid]['TC'] !== '$';   // por fórmula: se sabe al calcular si sale en 0
+                    if ($puedeCero) $cero[$cid] = count($entDif);
+                    if ($tiene !== $enMs) $entDif[] = array('campo' => ($tiene ? ucfirst($per[$cid]['origen']) : 'Periódico') . ' ' . $nombreP, 'sis' => $tiene ? 'sí' : 'no', 'ms' => $enMs ? 'sí' : 'no');
+                    if (!$tiene) { unset($lcalc[$cid]); continue; }
+                    $x = $per[$cid]; $tc = $defs[$cid]['TC'];
+                    if ($enMs) {
+                        if ($tc === '$' && abs($lineas[$cid]['i'] - $x['i']) >= 0.005) $entDif[] = array('campo' => 'Importe ' . $nombreP, 'sis' => round($x['i'], 2), 'ms' => round($lineas[$cid]['i'], 2));
+                        elseif ($tc !== '$' && abs($lineas[$cid]['cuota'] - $x['cuota']) >= 0.005) $entDif[] = array('campo' => 'Cuota ' . $nombreP, 'sis' => round($x['cuota'], 4), 'ms' => round($lineas[$cid]['cuota'], 4));
+                    }
+                    if (!isset($lcalc[$cid])) $lcalc[$cid] = array('cuota' => 0.0, 'u' => 0.0, 'i' => 0.0, 'g' => 0.0, 'x' => 0.0);
+                    $lcalc[$cid]['cuota'] = $x['cuota'];
+                    if ($tc === '$') $lcalc[$cid]['i'] = $x['i'];
+                }
+                $entradasPend = isset($entradas['empleados'][$p['NUM']]) && $entDif && count($entDif) === count($cero);   // se decide al calcular
+                if (isset($entradas['empleados'][$p['NUM']]) && !$entDif) $entradasOk++;
             }
             // Salario diario del pago (el de hoy en EMPLEADOS puede haber cambiado): sale del sueldo o del séptimo
             $sd = (float) $p['SD'];
@@ -531,6 +606,12 @@ class NominaModel extends CI_Model {
             $r = $motor->calcularPago(array('sd' => $sd, 'sh' => round($sd / $j, 2), 'sbc' => (float) $p['SBC'], 'diasPeriodo' => $dp,
                 'diasTrab' => (float) $p['DT'], 'diasVac' => (float) $p['DV'], 'diasIncap' => isset($incap[$eid]) ? min($incap[$eid], max(0, round((float) $nom['DAC'] - (float) $p['DC']))) : 0,
                 'horasExt' => $horas($p['HEH'], $p['HE']), 'horasEsp' => $horas($p['HSPH'], $p['HSP'])), $lista);
+            // periódicos por fórmula que salieron en 0: Microsip no guarda el renglón (p. ej. Infonavit con cuota 0)
+            if ($cero) {
+                foreach ($lista as $k => $c) if (isset($cero[$c['cid']]) && abs($r[$c['clave']]['importe']) < 0.005) { unset($entDif[$cero[$c['cid']]]); unset($lista[$k]); }
+                $lista = array_values($lista); $entDif = array_values($entDif);
+                if ($sistema && isset($entradas['empleados'][$p['NUM']]) && !$entDif && $entradasPend) $entradasOk++;
+            }
             $tg = 0; $irr = 0; $hex = 0; $tp = 0;
             foreach ($lista as $c) {
                 if ($c['naturaleza'] !== 'P') continue;
