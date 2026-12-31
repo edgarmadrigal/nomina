@@ -45,6 +45,12 @@ class controllerReporteAsistenciatxt extends CI_Controller {
       $anio        = $this->input->post('anio');
       $planta      = $this->input->post('planta');
       $tiempoExtra = $this->input->post('tiempoExtra');
+      $this->load->model('PermisoModel');
+      if ($this->PermisoModel->esHistorica($planta)) {
+        $this->output->set_status_header(409);
+        echo 'Esta planta es anterior a la unificación de Torreón: solo se puede consultar (información hasta el 27-dic-2026). Desde 2027 se procesa TORREON.';
+        return;
+      }
 
       // Cadena de 7 posiciones L..D; si viene mal, se asume todos los dias
       $diasTiempoExtra = $this->input->post('diasTiempoExtra');

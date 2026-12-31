@@ -6,7 +6,7 @@ var HistChk = {
     esc: function (t) { return $('<div>').text(t == null ? '' : String(t)).html(); },
 
     fnPlantas: function () {
-        $.post('historialChecadas/plantas', {}, null, 'json').done(function (lista) {
+        $.post('historialChecadas/plantas', { historicas: 1 }, null, 'json').done(function (lista) {
             var h = '<option value="">Selecciona</option>';
             $.each(lista || [], function (i, e) { h += '<option value="' + Number(e.id) + '">' + HistChk.esc(e.nombre) + '</option>'; });
             $('#hcPlanta').html(h);

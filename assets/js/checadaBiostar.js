@@ -712,7 +712,7 @@ ModuloChecada = {
         var varURL = ModuloChecada.baseurl + "checadasBiostar/consultaPlanta";
         $.ajax({
             url:  varURL,
-            data: { unificado: 1 },   // agrega "Torreón unificado" si el usuario tiene varias plantas de Torreón
+            data: { unificado: 1, historicas: 1 },   // plantas de Torreón anteriores (solo consulta); agrega "Torreón unificado" si el usuario tiene varias plantas de Torreón
             type: 'post',
             dataType: 'json'
         }).done(function (data) {

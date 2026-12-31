@@ -11,7 +11,7 @@ Modulo = {
         $.ajax({
             url:  varURL,
             type: 'post',
-            data: { gasolineras: 1 },   // agrega "GASOLINERAS (UNIFICADO)" hasta arriba si puede ver las dos gasolineras
+            data: { gasolineras: 1, historicas: 1 },   // plantas de Torreón anteriores (solo consulta); agrega "GASOLINERAS (UNIFICADO)" hasta arriba si puede ver las dos gasolineras
             dataType: 'json'
         }).done(function (data) {                
             perfiles= JSON.parse(JSON.stringify(data));
@@ -72,7 +72,7 @@ $(document).ready(function () {
                        }).done(function (data) {
                 alert('Termino la actualizacion con exito');
             }).fail(function (xhr) {
-                alert('Error al procesar:\n' + (xhr.responseText || xhr.statusText).substring(0, 500));
+                alert(xhr.status === 409 ? xhr.responseText : 'Error al procesar:\n' + (xhr.responseText || xhr.statusText).substring(0, 500));
             }).always(function () {
                 $.unblockUI();
             });
@@ -106,6 +106,9 @@ $(document).ready(function () {
              }).done(function (data) {
                  $.unblockUI();
                 alert('Termino la actualizacion con exito');
+             }).fail(function (xhr) {
+                 $.unblockUI();
+                 alert(xhr && xhr.status === 409 ? xhr.responseText : 'Error al borrar');
              });
         }
      });

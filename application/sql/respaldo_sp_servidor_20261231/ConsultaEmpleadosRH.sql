@@ -1,0 +1,62 @@
+-- =============================================
+-- Author:		Edgar Madrigal
+-- Create date: 2019-12-03
+-- Description:	Consulta Salario
+-- EXEC ConsultaEmpleadosRH  18
+-- =============================================
+CREATE PROCEDURE [dbo].[ConsultaEmpleadosRH]
+@empresa_id				INT=NULL
+AS
+BEGIN
+
+--declare @empresa_id				INT
+--set @empresa_id		 =NULL --10
+
+set nocount on
+DECLARE @LinkedServer nvarchar(4000)
+SET @LinkedServer = (SELECT nombre FROM [Nominas].[dbo].empresas where id =ISNULL(CONVERT(INT,@empresa_id),1))
+declare  @consulta    varchar(max), @linked    varchar(max)
+
+--select @LinkedServer
+
+set    @consulta =  'SELECT EMPLEADOS_1.NUMERO, 
+       EMPLEADOS_1.NOMBRE_COMPLETO, 
+	   EMPLEADOS_1.RFC, 
+       EMPLEADOS_1.CURP,	   
+       EMPLEADOS_1.FECHA_INGRESO, 		   
+	   EMPLEADOS_1.REG_IMSS, 
+	   EMPLEADOS_1.NUM_CTABAN_PAGO_ELECT AS CTABANC
+FROM EMPLEADOS EMPLEADOS_1 WHERE EMPLEADOS_1.ESTATUS=''A'''
+
+---	 WHERE EMPLEADOS_1.NUMERO='''+@idEmpleado+'''
+set @linked =N'select * from openquery('+ @LinkedServer + ',''' + REPLACE(@consulta, '''', '''''') + ''')'
+
+ DECLARE @CONTRATO TABLE (NUMERO INT
+						,NOMBRE_COMPLETO VARCHAR(MAX)		
+						,RFC VARCHAR(MAX)
+						,CURP VARCHAR(MAX)
+						,FECHA_INGRESO DATE
+						,REG_IMSS VARCHAR(MAX)
+						,CUENTA VARCHAR(MAX))
+
+INSERT INTO @CONTRATO EXEC (@linked)
+
+SELECT *
+     ,DATEDIFF(YEAR,FECHA_INGRESO,GETDATE()) AS ANTIGUEDAD,
+CASE 
+WHEN (DATEDIFF(YEAR,FECHA_INGRESO,GETDATE()))=0 THEN 0
+WHEN (DATEDIFF(YEAR,FECHA_INGRESO,GETDATE()))=1 THEN 12
+WHEN (DATEDIFF(YEAR,FECHA_INGRESO,GETDATE()))=2 THEN 14
+WHEN (DATEDIFF(YEAR,FECHA_INGRESO,GETDATE()))=3 THEN 16
+WHEN (DATEDIFF(YEAR,FECHA_INGRESO,GETDATE()))=4 THEN 18
+WHEN (DATEDIFF(YEAR,FECHA_INGRESO,GETDATE()))=5 THEN 20
+WHEN (DATEDIFF(YEAR,FECHA_INGRESO,GETDATE()))>=6 AND (DATEDIFF(YEAR,FECHA_INGRESO,GETDATE()))<=10 THEN 22
+WHEN (DATEDIFF(YEAR,FECHA_INGRESO,GETDATE()))>=11 AND (DATEDIFF(YEAR,FECHA_INGRESO,GETDATE()))<=15   THEN 24 
+WHEN (DATEDIFF(YEAR,FECHA_INGRESO,GETDATE()))>=16 AND (DATEDIFF(YEAR,FECHA_INGRESO,GETDATE()))<=20   THEN 26
+ELSE 26
+END AS VACACIONES
+FROM @CONTRATO
+
+
+
+END

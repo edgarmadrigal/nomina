@@ -42,6 +42,7 @@ Modulo = {
         $.ajax({
             url: varURL,
             type: 'post',
+            data: { historicas: 1 },   // también las plantas de Torreón anteriores a la unificación (solo consulta y descarga)
             dataType: 'json'
         }).done(function (data) {
             $('#planta').html('');
@@ -169,9 +170,9 @@ Modulo = {
                 } else {
                     alert('Termino la actualizacion con exito');
                 }
-             }).fail(function () {
+             }).fail(function (xhr) {
                  $.unblockUI();
-                 alert('Error al procesar la semana');
+                 alert(xhr && xhr.status === 409 ? xhr.responseText : 'Error al procesar la semana');
              });
         }
      });

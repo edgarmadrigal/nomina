@@ -147,6 +147,39 @@ class PermisoModel extends CI_Model {
         return $p['empresas'] ? $p['empresas'] : null;
     }
 
+    // Empresas de Torreón que se ocultaron al unificar en TORREON (application/sql/torreon_unificado.sql):
+    // sus checadas, asistencia, TXT y nóminas de Microsip hasta esta fecha siguen con su id, y para auditorías
+    // se pueden CONSULTAR en los reportes (no procesar: sus empleados quedaron dados de baja).
+    const FECHA_FIN_HISTORICAS = '2026-12-27';
+    private $historicasCache = null;
+
+    /** ids de las empresas anteriores a la unificación de Torreón (ocultas hoy). */
+    public function empresasHistoricas(){
+        if ($this->historicasCache === null) {
+            $this->historicasCache = array();
+            if ($this->db->query("SELECT OBJECT_ID('dbo.RespaldoTorreon20261231') AS o")->row()->o) {
+                $r = $this->db->query("SELECT DISTINCT e.id FROM dbo.RespaldoTorreon20261231 r JOIN dbo.empresas e ON e.id = CAST(r.id AS INT)
+                                       WHERE r.tabla = 'empresas' AND r.campo = 'estatus' AND e.estatus = 0")->result_array();
+                $this->historicasCache = array_map('intval', array_column($r, 'id'));
+            }
+        }
+        return $this->historicasCache;
+    }
+
+    public function esHistorica($empresaId){
+        return is_numeric($empresaId) && in_array((int) $empresaId, $this->empresasHistoricas(), true);
+    }
+
+    /** Las empresas anteriores que puede consultar el usuario, con la fecha hasta la que tienen información. */
+    public function historicasUsuario($idUsuario){
+        $ids = $this->empresasHistoricas();
+        if (!$ids) return array();
+        $filas = $this->db->query("SELECT id, nombre FROM dbo.empresas WHERE id IN (" . implode(',', $ids) . ") ORDER BY nombre")->result_array();
+        $filas = $this->filtrarPlantas($idUsuario, $this->quitarOcultas($filas));
+        foreach ($filas as &$f) $f['nombre'] = $f['nombre'] . ' (anterior, hasta 27-dic-2026)';
+        return $filas;
+    }
+
     /**
      * EVENTUALES tiene estatus 0 (no se sincroniza con Microsip), por eso no viene en los combos:
      * se agrega a la lista (arreglos con id y nombre) solo a quien tiene el permiso de Empleados Eventuales.

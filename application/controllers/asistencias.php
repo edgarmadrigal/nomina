@@ -80,6 +80,12 @@ class asistencias extends CI_Controller {
       $NoSemana=$this->input->post('NoSemana');
       $anio=$this->input->post('anio');
       $planta=$this->input->post('planta');
+      $this->load->model('PermisoModel');
+      if ($this->PermisoModel->esHistorica($planta)) {
+        $this->output->set_status_header(409);
+        echo 'Esta planta es anterior a la unificación de Torreón: solo se puede consultar (información hasta el 27-dic-2026). Desde 2027 se procesa TORREON.';
+        return;
+      }
       $this->load->model('Asistencia');
       foreach ($this->plantas($planta) as $p) $this->Asistencia->actualizaPlanta($NoSemana, $anio, $p);
     echo json_encode(array('ok' => true));  
@@ -90,6 +96,12 @@ class asistencias extends CI_Controller {
       $NoSemana=$this->input->post('NoSemana');
       $anio=$this->input->post('anio');
       $planta=$this->input->post('planta');
+      $this->load->model('PermisoModel');
+      if ($this->PermisoModel->esHistorica($planta)) {
+        $this->output->set_status_header(409);
+        echo 'Esta planta es anterior a la unificación de Torreón: solo se puede consultar (información hasta el 27-dic-2026). Desde 2027 se procesa TORREON.';
+        return;
+      }
       $this->load->model('Asistencia');
       $data = array();
       foreach ($this->plantas($planta) as $p) $data = array_merge($data, (array) $this->Asistencia->borrar($NoSemana,$anio,$p));

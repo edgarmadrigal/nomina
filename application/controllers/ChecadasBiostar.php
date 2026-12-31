@@ -83,6 +83,11 @@ class ChecadasBiostar extends CI_Controller {
         return;
     }
 
+    $this->load->model('PermisoModel');
+    if ($this->PermisoModel->esHistorica($planta)) {
+        echo json_encode([['Exito' => false, 'YaProcesado' => false, 'Mensaje' => 'Esta planta es anterior a la unificación de Torreón: solo se puede consultar (hasta el 27-dic-2026). Desde 2027 procesa TORREON.']]);
+        return;
+    }
     $this->load->model('ChecadaBiostar');
     if ($this->esGrupo($planta)) {
         echo json_encode($this->procesarTorreon($planta, $NoSemana, $anio, $departamento, $puesto, $noempleado, $usuario, $forzar));
@@ -210,7 +215,7 @@ public function ultimoProceso()
         $plantas = $this->plantasGrupo($planta);
         if (!$plantas) { echo '[]'; return; }
         $planta = implode(',', $plantas);
-       } elseif ($planta !== null && !in_array((int) $planta, array_map('intval', array_column($this->plantasUsuario(), 'id')), true)) {
+       } elseif ($planta !== null && !in_array((int) $planta, array_map('intval', array_column(array_merge($this->plantasUsuario(), $this->historicasUsuario()), 'id')), true)) {
         echo '[]'; return;   // solo checadas de las plantas que tiene permitidas
        } elseif ($planta === null) {
         // Sin planta: a quien tiene empresas limitadas solo se le consultan las suyas
@@ -249,6 +254,8 @@ public function ultimoProceso()
             // Reporte Asistencia: solo el unificado de las gasolineras
             array_unshift($result, array('id' => self::GASOLINERAS, 'nombre' => 'GASOLINERAS (UNIFICADO)'));
         }
+        // Reportes de consulta: también las plantas de Torreón anteriores a la unificación (para auditorías)
+        if ($this->input->post('historicas')) $result = array_merge($result, $this->historicasUsuario());
         echo json_encode($result);
     }
 
@@ -271,6 +278,13 @@ public function ultimoProceso()
         $gas = array_map('intval', array_column($this->db->query(
             "SELECT id FROM dbo.empresas WHERE nombre IN ('GASOLINERA_LA_GOMA', 'SEGURA_FLORES')")->result_array(), 'id'));
         return array_values(array_intersect($permitidas, $gas));
+    }
+
+    /** Plantas de Torreón anteriores a la unificación que puede consultar el usuario (solo consulta). */
+    private function historicasUsuario(){
+        $this->load->model('PermisoModel');
+        $u = isset($this->session->userdata['login']['user']->id) ? (int) $this->session->userdata['login']['user']->id : 0;
+        return $this->PermisoModel->historicasUsuario($u);
     }
 
     /** Empresas que el usuario puede consultar (Catálogos > Usuarios > Permisos). */

@@ -277,6 +277,7 @@ Modulo = {
         $.ajax({
             url:  varURL,
             type: 'post',
+            data: { historicas: 1 },   // también las plantas de Torreón anteriores a la unificación (hasta 27-dic-2026)
             dataType: 'json'
         }).done(function (data) {                
             perfiles= JSON.parse(JSON.stringify(data));

@@ -33,6 +33,8 @@ class HistorialChecadas extends CI_Controller {
         $filas = $this->PermisoModel->quitarOcultas($filas);
         $u = $this->usuario();
         $filas = $this->PermisoModel->filtrarPlantas($u ? (int) $u->id : 0, $filas);
+        // plantas de Torreón anteriores a la unificación (consulta para auditorías)
+        if ($this->input->post('historicas')) $filas = array_merge($filas, $this->PermisoModel->historicasUsuario($u ? (int) $u->id : 0));
         $this->json($filas);
     }
 
