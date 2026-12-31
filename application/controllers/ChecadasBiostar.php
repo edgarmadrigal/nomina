@@ -290,7 +290,7 @@ public function ultimoProceso()
         $this->load->model('PermisoModel');
         $permitidas = array_map('intval', array_column($plantas === null ? $this->plantasUsuario() : $plantas, 'id'));
         $torreon = array_map('intval', array_column($this->db->query(
-            "SELECT id FROM dbo.empresas WHERE esTorreon = 1 OR id = ?", array(PermisoModel::EMPRESA_EVENTUALES))->result_array(), 'id'));
+            "SELECT id FROM dbo.empresas WHERE (esTorreon = 1 AND estatus = 1) OR id = ?", array(PermisoModel::EMPRESA_EVENTUALES))->result_array(), 'id'));
         return array_values(array_intersect($permitidas, $torreon));
     }
 

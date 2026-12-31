@@ -22,16 +22,7 @@
                                             <label style="font-weight: bold!important;">Planta</label>
                                             <select class="custom-select col-12" id="id_empresa" required>
                                                 <option value="" disabled selected>Selecciona una planta</option>
-                                                <option value="1" > ACABADOS_ESPECIALES				</option>
-                                                <option value="2" > ADMINISTRATIVO_MMS				</option>
-                                                <option value="3" > CORTE							</option>
-                                                <option value="4" > DESARROLLO						</option>
-                                                <option value="5" > IBAMENSUAL						</option>
-                                                <option value="6" > LAVANDERIA						</option>
-                                                <option value="7" > PLANCHAS						</option>
-                                                <option value="8" > PROCESOS_SECOS					</option>
-                                                <option value="9" > SEGUNDAS						</option>
-                                                <option value="10"> TERMINADO						</option>
+                                                <option value="10"> TORREON						</option>
                                                 <option value="11"> NAZARENO1						</option>
                                                 <option value="12"> NAZARENO2						</option>
                                                 <option value="13"> NAZARENO3						</option>
