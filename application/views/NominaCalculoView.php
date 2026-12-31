@@ -21,6 +21,18 @@
                             <option value="sistema">Las del sistema (TXT de excepciones)</option>
                         </select>
                         <label class="mb-0 ml-2"><input type="checkbox" id="nkSoloDif" checked> Solo con diferencia</label>
+                        <button type="button" class="btn btn-primary btn-sm ml-auto" id="nkGuardar" title="Calcula con las entradas elegidas y guarda la nómina en el sistema (si ya estaba guardada y sigue abierta, la reemplaza)"><i class="fa fa-save"></i> Guardar nómina</button>
+                    </div>
+                </div></div>
+
+                <div class="card" id="nkCardGuardadas" style="display:none;"><div class="card-body py-2">
+                    <h5 class="mb-1">Nóminas guardadas en el sistema</h5>
+                    <div class="table-responsive" style="max-height:240px; overflow:auto;">
+                        <table class="table table-sm table-hover nk-tabla" id="nkGuardadas">
+                            <thead><tr><th>Periodo</th><th>Pago</th><th>Entradas</th><th class="text-right">Empleados</th><th class="text-right" title="Empleados que dieron igual que Microsip al guardar">Iguales a Microsip</th>
+                                <th class="text-right">Neto sistema</th><th class="text-right">Neto Microsip</th><th>Estatus</th><th>Guardó</th><th></th></tr></thead>
+                            <tbody></tbody>
+                        </table>
                     </div>
                 </div></div>
 

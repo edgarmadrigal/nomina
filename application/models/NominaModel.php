@@ -420,7 +420,7 @@ class NominaModel extends CI_Model {
      * capturados en la excepción (producción, bonos) todavía de Microsip y se marca qué entrada no
      * coincide con lo que Microsip usó.
      */
-    public function compararConceptos($empresaId, $nominaId, $fuente = 'microsip')
+    public function compararConceptos($empresaId, $nominaId, $fuente = 'microsip', $detalle = false)
     {
         $sistema = $fuente === 'sistema';
         $nominaId = (int) $nominaId;
@@ -677,7 +677,7 @@ class NominaModel extends CI_Model {
             $t[$clave]['origen'][$origen] = 1;
         };
         foreach ($porPago as $eid => $x) {
-            $p = $x['p']; $difs = array(); $percep = 0; $reten = 0;
+            $p = $x['p']; $difs = array(); $percep = 0; $reten = 0; $det = array();
             foreach ($x['lista'] as $c) {
                 $l = isset($x['lineas'][$c['cid']]) ? $x['lineas'][$c['cid']] : array('cuota' => 0.0, 'u' => 0.0, 'i' => 0.0, 'g' => 0.0, 'x' => 0.0);
                 $v = $x['r'][$c['clave']];
@@ -687,6 +687,10 @@ class NominaModel extends CI_Model {
                     $suma($conceptos, $c['clave'] . '·ex', $nombre . ' (exento)', round($l['x'], 2), $v['exento'], $v['origen']);
                     $percep += $v['importe'];
                 } else $reten += $v['importe'];
+                if ($detalle && (abs($v['importe']) >= 0.005 || abs($l['i']) >= 0.005))
+                    $det[] = array('cid' => $c['cid'], 'clave' => $c['clave'], 'nombre' => $nombre, 'nat' => $c['naturaleza'], 'importe' => $v['importe'],
+                                   'gravable' => $c['naturaleza'] === 'P' ? $v['gravable'] : 0.0, 'exento' => $c['naturaleza'] === 'P' ? $v['exento'] : 0.0,
+                                   'unidades' => $v['unidades'], 'origen' => $v['origen'], 'ms' => round($l['i'], 2));
                 if (abs($l['i'] - $v['importe']) >= 0.005 || ($c['naturaleza'] === 'P' && abs($l['x'] - $v['exento']) >= 0.005)) {
                     $difs[] = array('clave' => $c['clave'], 'nombre' => $nombre, 'ms' => round($l['i'], 2), 'sis' => $v['importe'],
                                     'msEx' => round($l['x'], 2), 'sisEx' => $v['exento'], 'unidades' => $v['unidades'], 'origen' => $v['origen']);
@@ -699,6 +703,8 @@ class NominaModel extends CI_Model {
                 $c = $defs[$cid]; $ms = round($l['i'], 2);
                 $suma($conceptos, $c['CL'], $c['NOMBRE'], $ms, 0.0, 'calculado');
                 if (abs($ms) >= 0.005) $difs[] = array('clave' => $c['CL'], 'nombre' => $c['NOMBRE'], 'ms' => $ms, 'sis' => 0.0, 'origen' => 'calculado');
+                if ($detalle && abs($ms) >= 0.005) $det[] = array('cid' => $cid, 'clave' => $c['CL'], 'nombre' => $c['NOMBRE'], 'nat' => $c['NAT'], 'importe' => 0.0,
+                                   'gravable' => 0.0, 'exento' => 0.0, 'unidades' => 0.0, 'origen' => 'calculado', 'ms' => $ms);
             }
             // ISR, IMSS y los ajustes que se toman de Microsip
             $f = isset($ii[$eid]) ? $ii[$eid] : null;
@@ -720,6 +726,14 @@ class NominaModel extends CI_Model {
                 $origen = in_array($c['II'], array('7', '8', '9'), true) || ($c['II'] === 'A' && $difAnual !== null) ? 'calculado' : 'microsip';
                 $suma($conceptos, $c['CL'], $c['NOMBRE'], $ms, $sis, $origen);
                 if ($c['NAT'] === 'P') $percep += $sis; else $reten += $sis;
+                if ($detalle && (abs($sis) >= 0.005 || abs($ms) >= 0.005)) {
+                    // de Microsip tal cual: su gravable/exento; calculado (saldo a favor, subsidio): exento
+                    $igual = abs($sis - $ms) < 0.005 && $origen === 'microsip';
+                    $det[] = array('cid' => $cid, 'clave' => $c['CL'], 'nombre' => $c['NOMBRE'], 'nat' => $c['NAT'], 'importe' => $sis,
+                                   'gravable' => $c['NAT'] === 'P' ? ($igual ? round($l['g'], 2) : 0.0) : 0.0,
+                                   'exento' => $c['NAT'] === 'P' ? ($igual ? round($l['x'], 2) : $sis) : 0.0,
+                                   'unidades' => round($l['u'], 4), 'origen' => $origen, 'ms' => $ms);
+                }
                 if (abs($ms - $sis) >= 0.005) $difs[] = array('clave' => $c['CL'], 'nombre' => $c['NOMBRE'], 'ms' => $ms, 'sis' => $sis, 'origen' => $origen);
             }
             $percep = round($percep, 2); $reten = round($reten, 2);
@@ -730,6 +744,13 @@ class NominaModel extends CI_Model {
                              'diasVac' => (float) $p['DV'], 'faltas' => (float) $p['FD'], 'horasExt' => (float) $p['HE'],
                              'percepMs' => round((float) $p['TP'], 2), 'percepSis' => $percep, 'retenMs' => round((float) $p['TR'], 2), 'retenSis' => $reten,
                              'netoMs' => $netoMs, 'netoSis' => $neto, 'difs' => $difs, 'entradas' => $x['entradas'], 'excepcion' => $x['excepcion']);
+            if ($detalle) {
+                $k = count($filas) - 1;
+                $filas[$k]['eid'] = (int) $eid; $filas[$k]['det'] = $det;
+                $filas[$k]['isr'] = $f ? array('gravable' => $f['gravable'], 'irregular' => $f['irregular'], 'isrTarifa' => $f['isrTarifa'], 'subsidio' => $f['subsidio'],
+                                             'acumGravable' => $f['acumGravable'], 'acumDias' => $f['acumDias'], 'isr' => $f['isrSistema'],
+                                             'imss' => $f['imssSistema'], 'imssPatron' => $f['imssPatron']) : null;
+            }
         }
         foreach ($conceptos as &$c) { $c['ms'] = round($c['ms'], 2); $c['sis'] = round($c['sis'], 2); $c['origen'] = implode(', ', array_keys($c['origen'])); }
         unset($c);
@@ -744,7 +765,117 @@ class NominaModel extends CI_Model {
             $resumen['avisos'] = array_merge($entradas['avisos'], $resumen['avisos']);
             if ($resumen['txtSinPago']) $resumen['avisos'][] = count($resumen['txtSinPago']) . ' empleado(s) del TXT sin pago en esta nómina de Microsip: ' . implode(', ', array_slice($resumen['txtSinPago'], 0, 15)) . (count($resumen['txtSinPago']) > 15 ? '…' : '') . '.';
         }
+        if ($detalle) $resumen['nomina'] = array('id' => $nominaId, 'tipo' => $nom['TN'], 'fi' => $fi, 'ff' => $ff, 'fp' => $fp);
         return array('resumen' => $resumen,
                      'conceptos' => array_values($conceptos), 'filas' => $filas);
+    }
+
+    // ---------------- Nómina guardada en el sistema (application/sql/nomina_guardada.sql) ----------------
+    /** Nómina guardada para esa nómina de Microsip (o null). */
+    public function nominaGuardada($empresaId, $nominaMicrosipId)
+    {
+        return $this->db->query("SELECT * FROM dbo.NomNomina WHERE empresa_id = ? AND nominaMicrosipId = ?", array((int) $empresaId, (int) $nominaMicrosipId))->row_array() ?: null;
+    }
+
+    /**
+     * Calcula (compararConceptos con detalle) y guarda la nómina en NomNomina/NomPago/NomPagoDet.
+     * Si ya estaba guardada y abierta, la reemplaza; cerrada ya no se toca.
+     */
+    public function guardarNomina($empresaId, $nominaId, $fuente, $usuarioId)
+    {
+        $empresaId = (int) $empresaId; $nominaId = (int) $nominaId;
+        $ya = $this->nominaGuardada($empresaId, $nominaId);
+        if ($ya && $ya['estatus'] === 'C') throw new Exception('Esa nómina ya está cerrada; no se puede volver a guardar.');
+        $r = $this->compararConceptos($empresaId, $nominaId, $fuente === 'sistema' ? 'sistema' : 'microsip', true);
+        $n = $r['resumen']['nomina'];
+        $tp = 0; $tr = 0; $tms = 0;
+        foreach ($r['filas'] as $x) { $tp += $x['percepSis']; $tr += $x['retenSis']; $tms += $x['netoMs']; }
+
+        $this->db->trans_begin();
+        try {
+            if ($ya) {
+                $id = (int) $ya['id'];
+                $this->ejecutar("DELETE d FROM dbo.NomPagoDet d JOIN dbo.NomPago p ON p.id = d.pago_id WHERE p.nomina_id = $id");
+                $this->ejecutar("DELETE FROM dbo.NomPago WHERE nomina_id = $id");
+                $this->ejecutar("UPDATE dbo.NomNomina SET tipo = ?, fechaInicial = ?, fechaFinal = ?, fechaPago = ?, fuente = ?, empleados = ?, totalPercep = ?, totalReten = ?, " .
+                                "totalNeto = ?, netoMicrosip = ?, identicos = ?, anioTarifa = ?, usuario_id = ?, fecha = GETDATE() WHERE id = $id",
+                    array($n['tipo'], $n['fi'], $n['ff'], $n['fp'], $r['resumen']['fuente'], count($r['filas']), round($tp, 2), round($tr, 2), round($tp - $tr, 2), round($tms, 2),
+                          (int) $r['resumen']['ok'], (int) $r['resumen']['anioTarifa'], (int) $usuarioId));
+            } else {
+                $this->ejecutar("INSERT INTO dbo.NomNomina (empresa_id, nominaMicrosipId, tipo, fechaInicial, fechaFinal, fechaPago, fuente, estatus, empleados, totalPercep, totalReten, " .
+                                "totalNeto, netoMicrosip, identicos, anioTarifa, usuario_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'A', ?, ?, ?, ?, ?, ?, ?, ?)",
+                    array($empresaId, $nominaId, $n['tipo'], $n['fi'], $n['ff'], $n['fp'], $r['resumen']['fuente'], count($r['filas']), round($tp, 2), round($tr, 2), round($tp - $tr, 2),
+                          round($tms, 2), (int) $r['resumen']['ok'], (int) $r['resumen']['anioTarifa'], (int) $usuarioId));
+                $id = (int) $this->db->query("SELECT id FROM dbo.NomNomina WHERE empresa_id = ? AND nominaMicrosipId = ?", array($empresaId, $nominaId))->row()->id;
+            }
+            // Pagos en bloques (varios renglones por INSERT; valores ya numéricos o escapados)
+            $num = function ($v, $d = 2) { return number_format((float) $v, $d, '.', ''); };
+            $txt = function ($v) { return $v === null ? 'NULL' : "N'" . str_replace("'", "''", (string) $v) . "'"; };
+            $vals = array();
+            foreach ($r['filas'] as $x) {
+                $i = $x['isr'] ?: array('gravable' => 0, 'irregular' => 0, 'isrTarifa' => 0, 'subsidio' => 0, 'acumGravable' => 0, 'acumDias' => 0, 'isr' => 0, 'imss' => 0, 'imssPatron' => 0);
+                $vals[] = '(' . implode(',', array($id, (int) $x['eid'], $txt(mb_substr($x['numero'], 0, 20)), $txt(mb_substr($x['nombre'], 0, 120)), $num($x['sd']), $num($x['sbc']),
+                    $num($x['diasTrab']), $num($x['diasVac']), $num($x['faltas']), $num($x['horasExt']), $num($x['percepSis']), $num($x['retenSis']), $num($x['netoSis']),
+                    $num($i['gravable']), $num($i['irregular']), $num($i['isrTarifa']), $num($i['subsidio']), $num($i['isr']), $num($i['imss']), $num($i['imssPatron']),
+                    $num($i['acumGravable']), $num($i['acumDias']), $num($x['netoMs']), count($x['difs']))) . ')';
+            }
+            foreach (array_chunk($vals, 500) as $b) {
+                $this->ejecutar("INSERT INTO dbo.NomPago (nomina_id, empleadoMs, numero, nombre, sd, sbc, diasTrab, diasVac, faltas, horasExt, percep, reten, neto, gravable, irregular, " .
+                                "isrTarifa, subsidio, isr, imss, imssPatron, acumGravable, acumDias, netoMicrosip, difs) VALUES " . implode(',', $b));
+            }
+            $pid = array();
+            foreach ($this->db->query("SELECT id, empleadoMs FROM dbo.NomPago WHERE nomina_id = $id")->result_array() as $p) $pid[(int) $p['empleadoMs']] = (int) $p['id'];
+            $vals = array();
+            foreach ($r['filas'] as $x) {
+                foreach ($x['det'] as $d) {
+                    $vals[] = '(' . implode(',', array($pid[(int) $x['eid']], (int) $d['cid'], $txt(mb_substr($d['clave'], 0, 20)), $txt(mb_substr($d['nombre'], 0, 100)),
+                        $txt($d['nat'] === 'P' ? 'P' : 'R'), $num($d['importe']), $num($d['gravable']), $num($d['exento']), $num($d['unidades'], 4), $txt($d['origen']), $num($d['ms']))) . ')';
+                }
+            }
+            foreach (array_chunk($vals, 900) as $b) {
+                $this->ejecutar("INSERT INTO dbo.NomPagoDet (pago_id, conceptoMs, clave, nombre, naturaleza, importe, gravable, exento, unidades, origen, importeMs) VALUES " . implode(',', $b));
+            }
+            $this->db->trans_commit();
+        } catch (Exception $e) {
+            $this->db->trans_rollback();
+            throw $e;
+        }
+        return array('id' => $id, 'empleados' => count($r['filas']), 'renglones' => count($vals), 'identicos' => (int) $r['resumen']['ok'],
+                     'neto' => round($tp - $tr, 2), 'netoMicrosip' => round($tms, 2), 'reemplazo' => $ya ? 1 : 0);
+    }
+
+    private function ejecutar($sql, array $p = array())
+    {
+        if (!$this->db->query($sql, $p)) { $e = $this->db->error(); throw new Exception('No se pudo guardar: ' . $e['message']); }
+    }
+
+    /** Cierra una nómina guardada: ya no se puede recalcular ni volver a guardar. */
+    public function cerrarNomina($id, $usuarioId)
+    {
+        $this->db->query("UPDATE dbo.NomNomina SET estatus = 'C', usuarioCierre = ?, fechaCierre = GETDATE() WHERE id = ? AND estatus = 'A'", array((int) $usuarioId, (int) $id));
+        return $this->db->affected_rows() > 0;
+    }
+
+    /** Nóminas guardadas de la empresa, las más recientes primero. */
+    public function nominasGuardadas($empresaId)
+    {
+        return $this->db->query("SELECT TOP 60 n.id, n.nominaMicrosipId, n.tipo, CONVERT(VARCHAR(10), n.fechaInicial, 23) AS fi, CONVERT(VARCHAR(10), n.fechaFinal, 23) AS ff, " .
+            "CONVERT(VARCHAR(10), n.fechaPago, 23) AS fp, n.fuente, n.estatus, n.empleados, n.totalPercep, n.totalReten, n.totalNeto, n.netoMicrosip, n.identicos, " .
+            "CONVERT(VARCHAR(16), n.fecha, 120) AS fecha, CONVERT(VARCHAR(16), n.fechaCierre, 120) AS fechaCierre, u.usuario, uc.usuario AS usuarioCierre " .
+            "FROM dbo.NomNomina n LEFT JOIN dbo.usuarios u ON u.id = n.usuario_id LEFT JOIN dbo.usuarios uc ON uc.id = n.usuarioCierre " .
+            "WHERE n.empresa_id = ? ORDER BY n.fechaFinal DESC, n.id DESC", array((int) $empresaId))->result_array();
+    }
+
+    /** Listado de una nómina guardada: encabezado, pagos y renglones (para el listado y los recibos). */
+    public function listadoNomina($id)
+    {
+        $n = $this->db->query("SELECT n.*, e.nombre AS empresa FROM dbo.NomNomina n LEFT JOIN dbo.empresas e ON e.id = n.empresa_id WHERE n.id = ?", array((int) $id))->row_array();
+        if (!$n) return null;
+        $pagos = array();
+        foreach ($this->db->query("SELECT * FROM dbo.NomPago WHERE nomina_id = ? ORDER BY numero", array((int) $id))->result_array() as $p) { $p['det'] = array(); $pagos[(int) $p['id']] = $p; }
+        foreach ($this->db->query("SELECT d.* FROM dbo.NomPagoDet d JOIN dbo.NomPago p ON p.id = d.pago_id WHERE p.nomina_id = ? ORDER BY d.pago_id, d.naturaleza, d.clave", array((int) $id))->result_array() as $d) {
+            $pagos[(int) $d['pago_id']]['det'][] = $d;
+        }
+        return array('nomina' => $n, 'pagos' => array_values($pagos));
     }
 }

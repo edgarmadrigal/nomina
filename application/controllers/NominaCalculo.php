@@ -5,6 +5,7 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  * Nómina > Cálculo de nómina (solo administrador: hook PermisoAcceso::revisarSoloAdmin).
  * Etapa 1: recalcula con el motor propio (libraries/NominaMotor.php) el ISR y el IMSS de una
  * nómina ya hecha en Microsip y muestra las diferencias, hasta que cuadre al centavo.
+ * Etapa 3: guarda la nómina calculada (NomNomina/NomPago/NomPagoDet), la cierra y saca listado y recibos.
  */
 class NominaCalculo extends CI_Controller {
 
@@ -65,6 +66,49 @@ class NominaCalculo extends CI_Controller {
         } catch (Exception $e) {
             $this->json(array('exito' => 0, 'mensaje' => $e->getMessage()));
         }
+    }
+
+    /** Calcula y guarda la nómina en el sistema (reemplaza la guardada si sigue abierta). */
+    public function guardar()
+    {
+        ini_set('max_execution_time', 0);
+        $empresa = (int) $this->input->post('empresa');
+        $nomina = (int) $this->input->post('nomina');
+        if (!$empresa || !$nomina) { $this->json(array('exito' => 0, 'mensaje' => 'Elige empresa y nómina.')); return; }
+        try {
+            $r = $this->NominaModel->guardarNomina($empresa, $nomina, $this->input->post('fuente') === 'sistema' ? 'sistema' : 'microsip', $this->usuarioId());
+            $r['exito'] = 1;
+            $this->json($r);
+        } catch (Exception $e) {
+            $this->json(array('exito' => 0, 'mensaje' => $e->getMessage()));
+        }
+    }
+
+    /** Cierra una nómina guardada (ya no se puede volver a guardar). */
+    public function cerrar()
+    {
+        $ok = $this->NominaModel->cerrarNomina((int) $this->input->post('id'), $this->usuarioId());
+        $this->json(array('exito' => $ok ? 1 : 0, 'mensaje' => $ok ? '' : 'No se pudo cerrar (¿ya estaba cerrada?).'));
+    }
+
+    /** Nóminas guardadas de la empresa. */
+    public function guardadas()
+    {
+        $this->json(array('exito' => 1, 'nominas' => $this->NominaModel->nominasGuardadas((int) $this->input->post('empresa'))));
+    }
+
+    /** Listado y recibos de una nómina guardada, para imprimir (NominaCalculo/imprimir/ID). */
+    public function imprimir($id = 0)
+    {
+        $d = $this->NominaModel->listadoNomina((int) $id);
+        if (!$d) show_404();
+        $this->load->view('NominaListadoView', $d);
+    }
+
+    private function usuarioId()
+    {
+        $u = isset($this->session->userdata['login']['user']) ? $this->session->userdata['login']['user'] : null;
+        return $u && isset($u->id) ? (int) $u->id : 0;
     }
 
     private function json($d)

@@ -1,6 +1,7 @@
 /**
  * Nómina > Cálculo de nómina (controllers/NominaCalculo.php). Solo administrador.
  * Compara contra una nómina ya hecha en Microsip: solo ISR/IMSS (comparar) o todos los conceptos (conceptos).
+ * Guardar nómina: la guarda en el sistema (guardar); se cierra, y se imprime el listado con los recibos (imprimir).
  */
 var NomCalc = {
     filas: [],
@@ -26,6 +27,55 @@ var NomCalc = {
                 h += '<option value="' + Number(n.ID) + '">' + NomCalc.esc(n.FI + ' a ' + n.FF + ' · pago ' + n.FP + ' · ' + n.EMPLEADOS + ' emp.' + (Number(n.U) ? ' · última del mes' : '')) + '</option>';
             });
             $('#nkNomina').html(h || '<option value="">Sin nóminas</option>');
+        });
+        NomCalc.fnGuardadas();
+    },
+
+    fnGuardadas: function () {
+        if (!$('#nkEmpresa').val()) { $('#nkCardGuardadas').hide(); return; }
+        $.post('NominaCalculo/guardadas', { empresa: $('#nkEmpresa').val() }, null, 'json').done(function (r) {
+            var h = '';
+            $.each((r && r.nominas) || [], function (i, n) {
+                var c = n.estatus === 'C', dif = Math.abs(Number(n.totalNeto) - Number(n.netoMicrosip)) >= 0.005;
+                h += '<tr><td>' + NomCalc.esc(n.fi + ' a ' + n.ff) + (n.tipo !== 'N' ? ' <small class="text-muted">(especial)</small>' : '') + '</td><td>' + NomCalc.esc(n.fp) + '</td>'
+                   + '<td>' + (n.fuente === 'sistema' ? 'Sistema' : 'Microsip') + '</td><td class="text-right">' + Number(n.empleados) + '</td>'
+                   + '<td class="text-right ' + (Number(n.identicos) === Number(n.empleados) ? 'nk-ok' : 'nk-dif') + '">' + Number(n.identicos) + '</td>'
+                   + '<td class="text-right"><b>' + NomCalc.m(n.totalNeto) + '</b></td><td class="text-right ' + (dif ? 'nk-dif' : 'nk-ok') + '">' + NomCalc.m(n.netoMicrosip) + '</td>'
+                   + '<td>' + (c ? '<span class="badge badge-success">Cerrada</span> <small class="text-muted">' + NomCalc.esc(n.fechaCierre) + '</small>' : '<span class="badge badge-warning">Abierta</span>') + '</td>'
+                   + '<td><small>' + NomCalc.esc((n.usuario || '') + ' ' + n.fecha) + '</small></td>'
+                   + '<td class="text-nowrap"><a class="btn btn-outline-secondary btn-sm py-0" target="_blank" href="NominaCalculo/imprimir/' + Number(n.id) + '"><i class="fa fa-print"></i> Listado y recibos</a>'
+                   + (c ? '' : ' <button type="button" class="btn btn-outline-success btn-sm py-0 nk-cerrar" data-id="' + Number(n.id) + '" data-p="' + NomCalc.esc(n.fi + ' a ' + n.ff) + '"><i class="fa fa-lock"></i> Cerrar</button>') + '</td></tr>';
+            });
+            $('#nkGuardadas tbody').html(h);
+            $('#nkCardGuardadas').toggle(!!h);
+        });
+    },
+
+    fnGuardar: function () {
+        if (!$('#nkEmpresa').val() || !$('#nkNomina').val()) { swal('Aviso', 'Elige empresa y nómina.', 'warning'); return; }
+        var fuente = $('#nkFuente').val(), txt = $('#nkNomina option:selected').text();
+        swal({ title: '¿Guardar la nómina?', text: txt + '\nEntradas: ' + (fuente === 'sistema' ? 'las del sistema' : 'las que usó Microsip')
+               + '.\nSi ya estaba guardada y sigue abierta se reemplaza.', icon: 'info', buttons: ['Cancelar', 'Guardar'] }).then(function (si) {
+            if (!si) return;
+            var b = $('#nkGuardar').prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> Guardando…');
+            $.post('NominaCalculo/guardar', { empresa: $('#nkEmpresa').val(), nomina: $('#nkNomina').val(), fuente: fuente }, null, 'json').done(function (r) {
+                if (!r || !Number(r.exito)) { swal('No se pudo', (r && r.mensaje) || 'Error', 'error'); return; }
+                swal('Nómina guardada', (r.reemplazo ? 'Se reemplazó la que estaba guardada. ' : '') + r.empleados + ' empleados, ' + r.renglones + ' renglones.\n'
+                     + 'Neto $' + NomCalc.m(r.neto) + ' (Microsip $' + NomCalc.m(r.netoMicrosip) + '). Iguales a Microsip: ' + r.identicos + ' de ' + r.empleados + '.', 'success');
+                NomCalc.fnGuardadas();
+            }).fail(function (x) { swal('No se pudo', 'Error ' + x.status, 'error'); })
+              .always(function () { b.prop('disabled', false).html('<i class="fa fa-save"></i> Guardar nómina'); });
+        });
+    },
+
+    fnCerrar: function () {
+        var id = $(this).data('id'), p = $(this).data('p');
+        swal({ title: '¿Cerrar la nómina?', text: 'Nómina del ' + p + '. Ya cerrada no se puede volver a calcular ni guardar.', icon: 'warning', buttons: ['Cancelar', 'Cerrar nómina'], dangerMode: true }).then(function (si) {
+            if (!si) return;
+            $.post('NominaCalculo/cerrar', { id: id }, null, 'json').done(function (r) {
+                if (!r || !Number(r.exito)) { swal('No se pudo', (r && r.mensaje) || 'Error', 'error'); return; }
+                NomCalc.fnGuardadas();
+            }).fail(function (x) { swal('No se pudo', 'Error ' + x.status, 'error'); });
         });
     },
 
@@ -154,5 +204,7 @@ $(function () {
     $('#nkEmpresa').on('change', function () { try { localStorage.setItem('nkEmpresa', $(this).val()); } catch (e) {} NomCalc.fnNominas(); });
     $('#nkComparar').on('click', NomCalc.fnComparar);
     $('#nkCompleto').on('click', NomCalc.fnCompleto);
+    $('#nkGuardar').on('click', NomCalc.fnGuardar);
+    $('#nkGuardadas').on('click', '.nk-cerrar', NomCalc.fnCerrar);
     $('#nkSoloDif').on('change', function () { NomCalc.fnPintar(); NomCalc.fnPintarCompleto(); });
 });
