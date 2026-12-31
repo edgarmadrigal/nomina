@@ -126,8 +126,8 @@ BEGIN
     DECLARE @emp INT, @srv SYSNAME, @log INT, @q NVARCHAR(MAX), @sql NVARCHAR(MAX);
     DECLARE @leidas INT, @nuevas INT, @act INT, @borr INT, @ya INT, @sinEmp INT;
 
-    CREATE TABLE #ms (tipo CHAR(3), idOrigen BIGINT, numero INT, fecha DATE, dias DECIMAL(9,2));
-    CREATE TABLE #reg (clave VARCHAR(80) PRIMARY KEY, tipo CHAR(3), numero INT, concepto_id INT, ini DATE, fin DATE, dias INT);
+    CREATE TABLE #ms (tipo CHAR(3), idOrigen BIGINT, numero INT, fecha DATE, dias DECIMAL(9,2), depto VARCHAR(100));
+    CREATE TABLE #reg (clave VARCHAR(80) PRIMARY KEY, tipo CHAR(3), numero INT, concepto_id INT, ini DATE, fin DATE, dias INT, empresa_id INT);
 
     DECLARE empresas CURSOR LOCAL FAST_FORWARD FOR
         SELECT empresa_id, servidor FROM dbo.MicrosipEmpresa
@@ -145,18 +145,18 @@ BEGIN
 
         BEGIN TRY
             -- Vacaciones
-            SET @q = N'SELECT v.VACACIONES_ID, e.NUMERO, v.FECHA_INICIAL, v.DIAS FROM VACACIONES v '
-                   + N'JOIN EMPLEADOS e ON e.EMPLEADO_ID = v.EMPLEADO_ID '
+            SET @q = N'SELECT v.VACACIONES_ID, e.NUMERO, v.FECHA_INICIAL, v.DIAS, d.NOMBRE AS DEPTO FROM VACACIONES v '
+                   + N'JOIN EMPLEADOS e ON e.EMPLEADO_ID = v.EMPLEADO_ID LEFT JOIN DEPTOS_NO d ON d.DEPTO_NO_ID = e.DEPTO_NO_ID '
                    + N'WHERE v.FECHA_INICIAL BETWEEN ''' + CONVERT(CHAR(10), @desdeVac, 120) + N''' AND ''' + CONVERT(CHAR(10), @hasta, 120) + N'''';
-            SET @sql = N'INSERT INTO #ms (tipo, idOrigen, numero, fecha, dias) SELECT ''VAC'', VACACIONES_ID, TRY_CAST(NUMERO AS INT), FECHA_INICIAL, DIAS FROM OPENQUERY('
+            SET @sql = N'INSERT INTO #ms (tipo, idOrigen, numero, fecha, dias, depto) SELECT ''VAC'', VACACIONES_ID, TRY_CAST(NUMERO AS INT), FECHA_INICIAL, DIAS, RTRIM(DEPTO) FROM OPENQUERY('
                      + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''')';
             EXEC (@sql);
 
             -- Incapacidades
-            SET @q = N'SELECT i.INCAPACIDAD_ID, e.NUMERO, i.FECHA, i.DIAS FROM INCAPACIDADES i '
-                   + N'JOIN EMPLEADOS e ON e.EMPLEADO_ID = i.EMPLEADO_ID '
+            SET @q = N'SELECT i.INCAPACIDAD_ID, e.NUMERO, i.FECHA, i.DIAS, d.NOMBRE AS DEPTO FROM INCAPACIDADES i '
+                   + N'JOIN EMPLEADOS e ON e.EMPLEADO_ID = i.EMPLEADO_ID LEFT JOIN DEPTOS_NO d ON d.DEPTO_NO_ID = e.DEPTO_NO_ID '
                    + N'WHERE i.FECHA BETWEEN ''' + CONVERT(CHAR(10), @desdeInc, 120) + N''' AND ''' + CONVERT(CHAR(10), @hasta, 120) + N'''';
-            SET @sql = N'INSERT INTO #ms (tipo, idOrigen, numero, fecha, dias) SELECT ''INC'', INCAPACIDAD_ID, TRY_CAST(NUMERO AS INT), FECHA, DIAS FROM OPENQUERY('
+            SET @sql = N'INSERT INTO #ms (tipo, idOrigen, numero, fecha, dias, depto) SELECT ''INC'', INCAPACIDAD_ID, TRY_CAST(NUMERO AS INT), FECHA, DIAS, RTRIM(DEPTO) FROM OPENQUERY('
                      + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''')';
             EXEC (@sql);
 
@@ -166,21 +166,26 @@ BEGIN
             SELECT @sinEmp = COUNT(*) FROM #ms m
             WHERE m.numero IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.empleados e WHERE e.empleado_id = CAST(m.numero AS VARCHAR(20)));
 
-            INSERT INTO #reg (clave, tipo, numero, concepto_id, ini, fin, dias)
+            -- MLATT1 (2026-12-30): en un Firebird con varias plantas (dbo.MicrosipDepto) la
+            -- empresa sale del departamento del empleado; si no está asignado, la del servidor.
+            INSERT INTO #reg (clave, tipo, numero, concepto_id, ini, fin, dias, empresa_id)
             SELECT LEFT(@srv, 50) + ':' + m.tipo + ':' + CAST(m.idOrigen AS VARCHAR(20)), m.tipo, m.numero,
                    CASE m.tipo WHEN 'VAC' THEN @conVac ELSE @conInc END,
                    m.fecha,
                    CASE m.tipo WHEN 'VAC' THEN dbo.MicrosipFinVacaciones(m.numero, m.fecha, CEILING(m.dias))
                                ELSE DATEADD(DAY, CEILING(m.dias) - 1, m.fecha) END,
-                   CEILING(m.dias)
+                   CEILING(m.dias),
+                   ISNULL((SELECT TOP 1 md.empresa_id FROM dbo.MicrosipDepto md
+                           WHERE md.servidor = @srv AND md.departamento = m.depto COLLATE DATABASE_DEFAULT), @emp)
             FROM #ms m
             WHERE m.numero IS NOT NULL AND m.dias > 0
               AND EXISTS (SELECT 1 FROM dbo.empleados e WHERE e.empleado_id = CAST(m.numero AS VARCHAR(20)));
 
             -- Modificadas en Microsip
-            UPDATE i SET fechaInicio = r.ini, fechaFin = r.fin, cantidadDias = r.dias, empleado_id = r.numero, estatus = 1
+            UPDATE i SET fechaInicio = r.ini, fechaFin = r.fin, cantidadDias = r.dias, empleado_id = r.numero, estatus = 1, empresa_id = r.empresa_id
             FROM dbo.incidencias i JOIN #reg r ON r.clave = i.origenClave
-            WHERE i.fechaInicio <> r.ini OR i.fechaFin <> r.fin OR ISNULL(i.cantidadDias, -1) <> r.dias OR i.empleado_id <> r.numero OR i.estatus <> 1;
+            WHERE i.fechaInicio <> r.ini OR i.fechaFin <> r.fin OR ISNULL(i.cantidadDias, -1) <> r.dias OR i.empleado_id <> r.numero OR i.estatus <> 1
+               OR ISNULL(i.empresa_id, -1) <> r.empresa_id;
             SET @act = @@ROWCOUNT;
 
             -- Borradas en Microsip (solo las traídas de este servidor dentro del periodo consultado)
@@ -200,20 +205,20 @@ BEGIN
             SET @ya = @@ROWCOUNT;
 
             -- Nuevas: una por una (el trigger de incidencias no acepta varios renglones a la vez)
-            DECLARE @clave VARCHAR(80), @num INT, @con INT, @ini DATE, @fin DATE, @dias INT;
+            DECLARE @clave VARCHAR(80), @num INT, @con INT, @ini DATE, @fin DATE, @dias INT, @empInc INT;
             DECLARE nuevas CURSOR LOCAL FAST_FORWARD FOR
-                SELECT r.clave, r.numero, r.concepto_id, r.ini, r.fin, r.dias FROM #reg r
+                SELECT r.clave, r.numero, r.concepto_id, r.ini, r.fin, r.dias, r.empresa_id FROM #reg r
                 WHERE NOT EXISTS (SELECT 1 FROM dbo.incidencias i WHERE i.origenClave = r.clave);
             OPEN nuevas;
-            FETCH NEXT FROM nuevas INTO @clave, @num, @con, @ini, @fin, @dias;
+            FETCH NEXT FROM nuevas INTO @clave, @num, @con, @ini, @fin, @dias, @empInc;
             WHILE @@FETCH_STATUS = 0
             BEGIN
                 -- empresa_id = la empresa del servidor Microsip (antes NULL): evita que una
                 -- incidencia de un número que se repite en otra empresa aparezca en la empresa equivocada.
                 INSERT INTO dbo.incidencias (empleado_id, concepto_id, fechaInicio, fechaFin, estatus, cantidadDias, empresa_id, origenClave)
-                VALUES (@num, @con, @ini, @fin, 1, @dias, @emp, @clave);
+                VALUES (@num, @con, @ini, @fin, 1, @dias, @empInc, @clave);
                 SET @nuevas += 1;
-                FETCH NEXT FROM nuevas INTO @clave, @num, @con, @ini, @fin, @dias;
+                FETCH NEXT FROM nuevas INTO @clave, @num, @con, @ini, @fin, @dias, @empInc;
             END
             CLOSE nuevas; DEALLOCATE nuevas;
 
