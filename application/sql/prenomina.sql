@@ -114,13 +114,13 @@ BEGIN
              + ISNULL(a.FaltaJueves,0) + ISNULL(a.FaltaViernes,0) + ISNULL(a.FaltaSabado,0)
              + ISNULL(a.FaltaDomingo,0))                    AS Faltas,
             -- tiempo extra en horas decimales (las columnas son TIME)
-            CAST((DATEDIFF(SECOND, 0, ISNULL(a.LunesTiempoExtra,0))
-                + DATEDIFF(SECOND, 0, ISNULL(a.MartesTiempoExtra,0))
-                + DATEDIFF(SECOND, 0, ISNULL(a.MiercolesTiempoExtra,0))
-                + DATEDIFF(SECOND, 0, ISNULL(a.JuevesTiempoExtra,0))
-                + DATEDIFF(SECOND, 0, ISNULL(a.ViernesTiempoExtra,0))) / 3600.0 AS DECIMAL(12,4)) AS TE_LV,
-            CAST(DATEDIFF(SECOND, 0, ISNULL(a.SabadoTiempoExtra,0))  / 3600.0 AS DECIMAL(12,4)) AS TE_Sab,
-            CAST(DATEDIFF(SECOND, 0, ISNULL(a.DomingoTiempoExtra,0)) / 3600.0 AS DECIMAL(12,4)) AS TE_Dom,
+            CAST((DATEDIFF(SECOND, 0, ISNULL(a.LunesTiempoExtra,'00:00'))
+                + DATEDIFF(SECOND, 0, ISNULL(a.MartesTiempoExtra,'00:00'))
+                + DATEDIFF(SECOND, 0, ISNULL(a.MiercolesTiempoExtra,'00:00'))
+                + DATEDIFF(SECOND, 0, ISNULL(a.JuevesTiempoExtra,'00:00'))
+                + DATEDIFF(SECOND, 0, ISNULL(a.ViernesTiempoExtra,'00:00'))) / 3600.0 AS DECIMAL(12,4)) AS TE_LV,
+            CAST(DATEDIFF(SECOND, 0, ISNULL(a.SabadoTiempoExtra,'00:00'))  / 3600.0 AS DECIMAL(12,4)) AS TE_Sab,
+            CAST(DATEDIFF(SECOND, 0, ISNULL(a.DomingoTiempoExtra,'00:00')) / 3600.0 AS DECIMAL(12,4)) AS TE_Dom,
             CASE WHEN a.Numero IS NULL THEN 0 ELSE 1 END     AS Procesado,
             -- conceptos capturados / importados (Fase 2 y 3); 0 si no hay captura
             ISNULL(cap.primaVacacional,0) AS PrimaVacacional, ISNULL(cap.fondoAhorro,0) AS FondoAhorro,

@@ -49,6 +49,10 @@ DELETE a FROM dbo.asistenciaBioStar a
 WHERE a.empresa_id = 10 AND a.anio = 2027 AND a.NoSemana = 1
   AND EXISTS (SELECT 1 FROM dbo.empleados p JOIN @r r ON r.tabla = 'empleados' AND r.valorAntes = 'A' AND r.id = p.id
               WHERE CAST(p.empleado_id AS VARCHAR(20)) = CAST(a.Numero AS VARCHAR(20)) COLLATE DATABASE_DEFAULT);
+-- Prenómina (prenomina_torreon.sql): de regreso a PROCESOS_SECOS
+DELETE FROM dbo.PrenominaConceptoMicrosip WHERE empresa_id = 10;
+DELETE FROM dbo.PrenominaConfig WHERE empresa_id = 10;
+UPDATE dbo.PrenominaConfig SET activo = 1 WHERE empresa_id = 8;
 COMMIT;
 
 SELECT empresa_id, COUNT(*) activos FROM dbo.empleados WHERE empresa_id IN (1,2,3,4,6,7,8,10) AND ESTATUS = 'A' GROUP BY empresa_id ORDER BY empresa_id;
