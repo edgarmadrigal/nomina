@@ -58,21 +58,23 @@ class NominaMotor {
     }
 
     /** ISR del periodo (antes de subsidio) con la tarifa mensual proporcionada. */
-    public function isrPeriodo($gravable, $diasPeriodo)
+    public function isrPeriodo($gravable, $diasPeriodo, $mensual = 0)
     {
-        if ($gravable <= 0 || $diasPeriodo <= 0) return 0.0;
+        if ($gravable + $mensual <= 0 || $diasPeriodo <= 0) return 0.0;
         $mes = $this->parametro('PERIODO_MENSUAL');
-        return round($this->aplicarTarifa('ISR_MENSUAL', round($gravable / $diasPeriodo * $mes, 2)), 2) * $diasPeriodo / $mes;   // como Microsip: mensual e ISR a centavos
+        // $mensual: percepciones de tipo "mensual" (Microsip CONCEPTOS_NO.TIPO_PERCEP = 'B', p. ej. VPA vacaciones pagadas):
+        // se suman completas al ingreso mensual, sin proporcionarlas por días
+        return round($this->aplicarTarifa('ISR_MENSUAL', round($gravable / $diasPeriodo * $mes, 2) + $mensual), 2) * $diasPeriodo / $mes;   // como Microsip: mensual e ISR a centavos
     }
 
     /** Subsidio para el empleo del periodo (0 si el ingreso mensual pasa del tope). */
-    public function subsidioPeriodo($gravable, $diasPeriodo, $diasSubsidio = null, $irregularPrevio = 0)
+    public function subsidioPeriodo($gravable, $diasPeriodo, $diasSubsidio = null, $irregularPrevio = 0, $mensual = 0)
     {
         if ($diasPeriodo <= 0) return 0.0;
         $mes = $this->parametro('PERIODO_MENSUAL');
         $tope = $this->parametro('SUBSIDIO_TOPE_MENSUAL');
         // El aguinaldo ya pagado en el mes cuenta para el tope con su parte mensual (irregular / 365 × 30.4)
-        if ($tope > 0 && $gravable / $diasPeriodo * $mes + $irregularPrevio / 365 * $mes > $tope) return 0.0;
+        if ($tope > 0 && $gravable / $diasPeriodo * $mes + $mensual + $irregularPrevio / 365 * $mes > $tope) return 0.0;
         // El subsidio del mes no pasa de un mes (30.4 días), aunque el mes de nómina tenga 5 semanas
         if ($diasSubsidio === null) $diasSubsidio = min($diasPeriodo, $mes);
         return $this->parametro('UMA') * $this->parametro('SUBSIDIO_PCT') / 100 * $diasSubsidio;
@@ -109,20 +111,24 @@ class NominaMotor {
      * @return array isr, subsidio, isrIrregular, retencion, ajuste (negativo si ya se retuvo de más)
      */
     public function isrAjustado($gravableAcumulado, $diasAcumulados, $retenidoPrevio, $irregular = 0, $salarioDiario = null,
-                                $irregularPrevio = 0, $isrIrregularPrevio = 0, $percepcionesMes = null)
+                                $irregularPrevio = 0, $isrIrregularPrevio = 0, $percepcionesMes = null, $mensualAcumulado = 0)
     {
-        $isr = $this->isrPeriodo($gravableAcumulado, $diasAcumulados);
-        $sub = $this->subsidioPeriodo($gravableAcumulado, $diasAcumulados, null, $irregularPrevio);
-        $neto = max(round($isr, 2) - round($sub, 2), 0) - $retenidoPrevio;
+        // $gravableAcumulado incluye $mensualAcumulado (lo de tipo mensual, que no se proporciona por días)
+        $prop = $gravableAcumulado - $mensualAcumulado;
+        $isr = $this->isrPeriodo($prop, $diasAcumulados, $mensualAcumulado);
+        // El tope del subsidio cuenta también lo irregular de esta nómina (prima vacacional), como el aguinaldo previo
+        $sub = $this->subsidioPeriodo($prop, $diasAcumulados, null, $irregularPrevio + $irregular, $mensualAcumulado);
+        // Sin tope en 0: lo que el subsidio pasa del ISR y lo retenido de más en el mes compensan el ISR de lo irregular
+        $neto = round($isr, 2) - round($sub, 2) - $retenidoPrevio;
         // Aguinaldo (u otra nómina especial) pagado antes en el mes: Microsip vuelve a calcular su ISR (art. 174)
         // con el ordinario acumulado del mes y descuenta lo que ya se le retuvo en esa nómina
         $irrPrev = 0.0;
         if ($irregularPrevio > 0) {
-            $irrPrev = $this->isrIrregularAjuste($gravableAcumulado, $irregularPrevio, $diasAcumulados);
+            $irrPrev = $this->isrIrregularAjuste($prop, $irregularPrevio, $diasAcumulados, $mensualAcumulado);
             $neto += $irrPrev - $isrIrregularPrevio;
         }
         // Art. 174 RLISR: el sueldo ordinario mensual es el acumulado del mes
-        $irr = $this->isrIrregularAjuste($gravableAcumulado, $irregular, $diasAcumulados);
+        $irr = $this->isrIrregularAjuste($prop, $irregular, $diasAcumulados, $mensualAcumulado);
         // Art. 96 LISR: no se retiene a quien gana el salario mínimo y en el mes no percibe más que eso
         $sm = $this->parametro('SALARIO_MINIMO');
         if ($sm > 0 && ($salarioDiario === null || $salarioDiario <= $sm) && ($percepcionesMes === null ? $gravableAcumulado : $percepcionesMes) + $irregularPrevio <= round($sm * $diasAcumulados, 2)) {
@@ -130,7 +136,7 @@ class NominaMotor {
                          'retencion' => $irr, 'ajuste' => 0.0, 'exentoSalarioMinimo' => 1);
         }
         return array('isr' => round($isr, 2), 'subsidio' => round($sub, 2), 'isrIrregular' => $irr, 'isrIrregularPrevio' => $irrPrev,
-                     'retencion' => round(max($neto, 0) + $irr, 2), 'ajuste' => round(min($neto, 0), 2));
+                     'retencion' => round(max($neto + $irr, 0), 2), 'ajuste' => round(min($neto + $irr, 0), 2));
     }
 
     /**
@@ -138,11 +144,11 @@ class NominaMotor {
      * ordinario mensual y parte mensual del irregular a centavos, ISR de tarifa a centavos, y la diferencia
      * entre la parte mensual sin redondear por el monto irregular.
      */
-    public function isrIrregularAjuste($gravableOrdinario, $irregular, $diasPeriodo)
+    public function isrIrregularAjuste($gravableOrdinario, $irregular, $diasPeriodo, $mensual = 0)
     {
         if ($irregular <= 0 || $diasPeriodo <= 0) return 0.0;
         $mes = $this->parametro('PERIODO_MENSUAL');
-        $ord = round($gravableOrdinario / $diasPeriodo * $mes, 2);
+        $ord = round($gravableOrdinario / $diasPeriodo * $mes, 2) + $mensual;
         $extra = $irregular / 365 * $mes;
         $dif = round($this->aplicarTarifa('ISR_MENSUAL', $ord + round($extra, 2)), 2) - round($this->aplicarTarifa('ISR_MENSUAL', $ord), 2);
         return round($dif / $extra * $irregular, 2);
