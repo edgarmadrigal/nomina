@@ -21,8 +21,10 @@ class ReporteAsistenciatxtModel extends CI_Model{
             'puesto' => $puesto,
             'NoEmpleado' => $NoEmpleado,
         );
-        $result = $this->db->query($sp, $params);        
-        return $result->result_array();        
+        $result = $this->db->query($sp, $params);
+        // Ajustes de la semana capturados en el sistema (pantalla Ajustes de la semana)
+        $this->load->model('AjusteSemanaModel');
+        return $this->AjusteSemanaModel->aplicar($result->result_array(), $planta, $anio, $NoSemana);
     }
 
     public function actualizaPlanta($NoSemana, $anio, $planta, $tiempoExtra, $diasTiempoExtra = '1111111'){
@@ -62,7 +64,11 @@ class ReporteAsistenciatxtModel extends CI_Model{
             'NoEmpleado' => $NoEmpleado);        
         
         $result = $this->db->query($sp, $params);
-        $result = $result->result_array();   
+        $result = $result->result_array();
+        // Ajustes de la semana capturados en el sistema: el TXT sale ya ajustado (horas extra, faltas
+        // justificadas, premios e importes como el 063), sin tener que modificarlo a mano en Microsip.
+        $this->load->model('AjusteSemanaModel');
+        $result = $this->AjusteSemanaModel->aplicar($result, $planta, $anio, $NoSemana);
 
         // ---------------------------------------------------------------
         // AJUSTE: antes este método escribía el reporte en un archivo
@@ -97,6 +103,7 @@ class ReporteAsistenciatxtModel extends CI_Model{
             'ViernesFalta',
             'SabadoFalta',
             'DomingoFalta',
+            'Otros',   // importes capturados en Ajustes de la semana
         );
 
         $contenido = '';

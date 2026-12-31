@@ -307,17 +307,26 @@ class NominaModel extends CI_Model {
         $this->load->helper('semana');
         $sem = semana_de($fechaInicial);
         $rows = $this->db->query("SELECT * FROM dbo.asistenciaExportar WHERE empresa_id = ? AND Semana = ?", array((int) $empresaId, (int) $sem['semana']))->result_array();
-        $emp = array(); $claves = array(); $otroAnio = 0;
+        // Ajustes de la semana capturados en el sistema: las mismas entradas que lleva el TXT descargado
+        $this->load->model('AjusteSemanaModel');
+        $rows = $this->AjusteSemanaModel->aplicar($rows, $empresaId, $sem['anio'], $sem['semana']);
+        $emp = array(); $claves = array(); $otroAnio = 0; $ajustados = 0;
         foreach ($rows as $r) {
+            if (!empty($r['ajustado'])) $ajustados++;
+            // importes capturados (|1.1|clave,importe) van como un concepto más del TXT
+            if (!empty($r['Otros'])) foreach (preg_split('/\r?\n/', $r['Otros']) as $i => $linea) $r['Otros' . $i] = $linea;
             $p = array_map('trim', explode(',', preg_replace('/^\|1\|/', '', (string) $r['PrimerRenglon'])));
             if (count($p) < 3 || $p[0] === '') continue;
-            $c = array();
-            foreach (array('PremioporAsistencia', 'PremioporPuntualidad', 'DescansoTrabajado', 'PrimaDominical', 'DiaFestivo') as $k) {
+            $c = array(); $cap = array();
+            $cols = array('PremioporAsistencia', 'PremioporPuntualidad', 'DescansoTrabajado', 'PrimaDominical', 'DiaFestivo');
+            foreach (array_keys($r) as $k) if (preg_match('/^Otros\d+$/', $k)) $cols[] = $k;
+            foreach ($cols as $k) {
                 if (empty($r[$k])) continue;
                 $x = array_map('trim', explode(',', preg_replace('/^\|1\.1\|/', '', $r[$k])));
                 if ($x[0] === '') continue;
                 $c[$x[0]] = isset($x[1]) ? (float) $x[1] : 1.0;
-                $claves[$x[0]] = 1;
+                // los importes capturados solo cuentan para quien los tiene; los demás se quedan con lo de Microsip
+                if (strpos($k, 'Otros') === 0) $cap[$x[0]] = 1; else $claves[$x[0]] = 1;
             }
             $fechas = array();
             foreach (array('Lunes', 'Martes', 'Miercoles', 'Jueves', 'Viernes', 'Sabado', 'Domingo') as $d) {
@@ -332,12 +341,13 @@ class NominaModel extends CI_Model {
                 'dias' => (float) $p[1],
                 'faltaDias' => (int) substr($ddhmm, 0, 2), 'faltaHoras' => (int) substr($ddhmm, 2, 1) + (int) substr($ddhmm, 3, 2) / 60,
                 'faltasTxt' => $ddhmm, 'te' => $te, 'horasExt' => (int) substr($te, 0, 2) + (int) substr($te, 2, 2) / 60,
-                'vac' => isset($p[7]) ? (float) $p[7] : 0.0, 'conceptos' => $c, 'fechasFalta' => $fechas,
+                'vac' => isset($p[7]) ? (float) $p[7] : 0.0, 'conceptos' => $c, 'capturados' => array_keys($cap), 'fechasFalta' => $fechas,
             );
         }
         $avisos = array();
         if (!$emp) $avisos[] = 'El sistema no tiene generado el TXT de excepciones de la semana ' . $sem['semana'] . ' de ' . $sem['anio'] . ' para esta empresa.';
         if ($otroAnio) $avisos[] = 'El TXT guardado de la semana ' . $sem['semana'] . ' parece de otro año (fechas de falta). Vuelve a generarlo en el reporte de asistencia.';
+        if ($ajustados) $avisos[] = $ajustados . ' empleado(s) con ajustes de la semana capturados en el sistema (horas extra, faltas, premios o importes).';
         return array('semana' => $sem['semana'], 'anio' => $sem['anio'], 'empleados' => $emp, 'claves' => array_keys($claves), 'avisos' => $avisos);
     }
 
@@ -516,7 +526,7 @@ class NominaModel extends CI_Model {
         foreach ($pagos as $p) {
             $pid = (int) $p['PID']; $eid = (int) $p['EID'];
             $lineas = isset($det[$pid]) ? $det[$pid] : array();
-            $lcalc = $lineas; $entDif = array(); $cero = array(); $entradasPend = false;
+            $lcalc = $lineas; $entDif = array(); $cero = array(); $entradasPend = false; $capCids = array();
             $j = (float) $p['J'] > 0 ? (float) $p['J'] : 8;
             if ($sistema) {
                 if (!isset($entradas['empleados'][$p['NUM']])) { $sinTxt++; $entDif[] = array('campo' => 'Sin renglón en el TXT del sistema', 'sis' => '', 'ms' => ''); }
@@ -539,8 +549,9 @@ class NominaModel extends CI_Model {
                     $p['HEH'] = $t['te']; $p['HE'] = round($t['horasExt'], 2);
                     if ((float) $p['DC'] <= 0 && $dt > 0) $p['DC'] = (float) $nom['DAC'];   // renglón que Microsip no tomó (p. ej. 4 o más faltas)
                     // Premios y demás conceptos del TXT: van si el TXT los trae, con el importe del TXT si es capturado
-                    foreach ($entradas['claves'] as $k) {
+                    foreach (array_unique(array_merge($entradas['claves'], $t['capturados'])) as $k) {
                         if (!isset($porClave[$k])) continue;
+                        if (in_array($k, $t['capturados'], true)) $capCids[$porClave[$k]] = 1;
                         $cid = $porClave[$k]; $tc = $defs[$cid]['TC'];
                         $tiene = isset($t['conceptos'][$k]); $enMs = isset($lineas[$cid]);
                         if ($tiene !== $enMs) $entDif[] = array('campo' => 'Concepto ' . $k . ' ' . trim($defs[$cid]['NOMBRE']), 'sis' => $tiene ? 'sí' : 'no', 'ms' => $enMs ? 'sí' : 'no');
@@ -567,7 +578,7 @@ class NominaModel extends CI_Model {
                 if ((float) $p['DT'] + (float) $p['DV'] <= 0) $per = array();   // sin días pagados Microsip no aplica periódicos
                 $asig = isset($periodicos['asignado'][$eid]) ? $periodicos['asignado'][$eid] : array();
                 foreach ($asig as $cid => $uno) {
-                    if (!isset($defs[$cid]) || isset($txtCids[$cid]) || in_array($defs[$cid]['II'], $aparte, true)) continue;
+                    if (!isset($defs[$cid]) || isset($txtCids[$cid]) || isset($capCids[$cid]) || in_array($defs[$cid]['II'], $aparte, true)) continue;
                     $tiene = isset($per[$cid]); $enMs = isset($lineas[$cid]);
                     if ($tiene && $defs[$cid]['TC'] === '$' && abs($per[$cid]['i']) < 0.005) $tiene = false;   // importe fijo en 0: no hay renglón
                     if (!$tiene && !$enMs) continue;
