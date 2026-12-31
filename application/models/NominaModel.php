@@ -173,13 +173,19 @@ class NominaModel extends CI_Model {
      * Toma de Microsip las percepciones (gravable), días y SBC de cada empleado; el ISR del mes se
      * acumula desde la nómina siguiente a la última "última del mes".
      */
-    public function compararNomina($empresaId, $nominaId, array $calc = null)
+    public function compararNomina($empresaId, $nominaId, array $calc = null, array $virtual = null)
     {
         $nominaId = (int) $nominaId;
+        // Nómina proyectada (nominaVirtual): el mes se arma con las de Microsip hasta la plantilla y la proyectada al final (ID 0)
+        $ancla = $virtual ? (int) $virtual['plantilla'] : $nominaId;
         $nominas = $this->openquery($empresaId,
-            "SELECT n.NOMINA_ID AS ID, n.FECHA_FINAL AS FF, n.ULT_NOMINA_MES AS U, n.DIAS_PERIODO AS DP, n.TIPO_NOM AS TN FROM NOMINAS n " .
-            "WHERE n.FECHA_FINAL <= (SELECT x.FECHA_FINAL FROM NOMINAS x WHERE x.NOMINA_ID = $nominaId) " .
-            "AND n.FECHA_FINAL > (SELECT x.FECHA_FINAL - 70 FROM NOMINAS x WHERE x.NOMINA_ID = $nominaId) ORDER BY n.FECHA_FINAL");
+            "SELECT n.NOMINA_ID AS ID, n.FECHA_FINAL AS FF, n.FECHA_PAGO AS FP, n.ULT_NOMINA_MES AS U, n.DIAS_PERIODO AS DP, n.TIPO_NOM AS TN, n.CALCULAR_ISR_ANUAL AS CIA FROM NOMINAS n " .
+            "WHERE n.FECHA_FINAL <= (SELECT x.FECHA_FINAL FROM NOMINAS x WHERE x.NOMINA_ID = $ancla) " .
+            "AND n.FECHA_FINAL > (SELECT x.FECHA_FINAL - 70 FROM NOMINAS x WHERE x.NOMINA_ID = $ancla) ORDER BY n.FECHA_FINAL");
+        if ($virtual) {
+            $nominaId = 0;
+            $nominas[] = array('ID' => 0, 'FF' => $virtual['nom']['FF'], 'FP' => $virtual['nom']['FP'], 'U' => $virtual['nom']['U'], 'DP' => $virtual['nom']['DP'], 'TN' => 'N', 'CIA' => 0);
+        }
         if (!$nominas) throw new Exception('No encontré esa nómina en Microsip.');
         // Nóminas del mismo "mes de nómina" que la elegida
         $grupo = array();
@@ -189,7 +195,7 @@ class NominaModel extends CI_Model {
             if ((int) $n['U'] === 1 && $n['TN'] === 'N') $grupo = array();
         }
         $sel = end($grupo);
-        $ids = implode(',', array_map(function ($n) { return (int) $n['ID']; }, $grupo));
+        $ids = implode(',', array_filter(array_map(function ($n) { return (int) $n['ID']; }, $grupo)));
         // Nóminas especiales (aguinaldo, etc.): suman al acumulado del mes, sin días
         $diasNom = array(); $especial = array();
         foreach ($grupo as $n) {
@@ -197,11 +203,11 @@ class NominaModel extends CI_Model {
             $diasNom[(int) $n['ID']] = $n['TN'] !== 'N' ? 0 : ((float) $n['DP'] > 0 ? (float) $n['DP'] : 7);
         }
 
-        $pagos = $this->openquery($empresaId,
+        $pagos = $ids === '' ? array() : $this->openquery($empresaId,
             "SELECT p.NOMINA_ID AS NID, p.EMPLEADO_ID AS EID, TRIM(e.NUMERO) AS NUM, TRIM(e.NOMBRE_COMPLETO) AS NOMBRE, e.SALARIO_DIARIO AS SD, e.PCTJE_INTEG AS PI, " .
-            "p.SALARIO_INTEG AS SBC, p.DIAS_TRAB AS DT, p.DIAS_COT AS DC, p.DIAS_AUS_IMSS AS AUS, p.SBC_EXCED AS B_EXC, p.SBC_SMDF AS B_SMDF, p.SBC_RIESGO AS B_RIE, p.SBC_INFON AS B_INF, p.SBC_DIN AS B_DIN, p.SBC_RETIRO AS B_RET, p.SBC_IV_CV AS B_IVCV, p.TOTAL_PERCEP AS TP, p.TOTAL_PERCEP_GRAV AS TG, " .
+            "p.SALARIO_INTEG AS SBC, p.DIAS_TRAB AS DT, p.DIAS_VAC AS DV, p.DIAS_COT AS DC, p.DIAS_AUS_IMSS AS AUS, p.SBC_EXCED AS B_EXC, p.SBC_SMDF AS B_SMDF, p.SBC_RIESGO AS B_RIE, p.SBC_INFON AS B_INF, p.SBC_DIN AS B_DIN, p.SBC_RETIRO AS B_RET, p.SBC_IV_CV AS B_IVCV, p.TOTAL_PERCEP AS TP, p.TOTAL_PERCEP_GRAV AS TG, " .
             "(SELECT SUM(d.IMPORTE_GRAVABLE) FROM PAGOS_NOMINA_DET d JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = d.CONCEPTO_NO_ID " .
-            " WHERE d.PAGO_NOMINA_ID = p.PAGO_NOMINA_ID AND c.NATURALEZA = 'P' AND c.TIPO_SAT IN (2, 21)) AS IRR, " .   // aguinaldo y prima vacacional (art. 174 RLISR)
+            " WHERE d.PAGO_NOMINA_ID = p.PAGO_NOMINA_ID AND c.NATURALEZA = 'P' AND c.TIPO_SAT IN (2, 21) AND c.TIPO_PERCEP <> 'A') AS IRR, " .   // aguinaldo y prima vacacional (art. 174 RLISR); de tipo A Microsip los grava como ordinarios
             "(SELECT SUM(d.IMPORTE_GRAVABLE) FROM PAGOS_NOMINA_DET d JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = d.CONCEPTO_NO_ID " .
             " WHERE d.PAGO_NOMINA_ID = p.PAGO_NOMINA_ID AND c.NATURALEZA = 'P' AND c.TIPO_PERCEP = 'B' AND c.TIPO_SAT NOT IN (2, 21)) AS MENS, " .   // tipo mensual (VPA): entra completo al ingreso mensual
             "(SELECT SUM(d.IMPORTE - d.IMPORTE_GRAVABLE) FROM PAGOS_NOMINA_DET d JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = d.CONCEPTO_NO_ID " .
@@ -209,6 +215,11 @@ class NominaModel extends CI_Model {
             "(SELECT SUM(d.IMPORTE) FROM PAGOS_NOMINA_DET d JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = d.CONCEPTO_NO_ID WHERE d.PAGO_NOMINA_ID = p.PAGO_NOMINA_ID AND c.ID_INTERNO = '8') AS ISR, " .
             "(SELECT SUM(d.IMPORTE) FROM PAGOS_NOMINA_DET d JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = d.CONCEPTO_NO_ID WHERE d.PAGO_NOMINA_ID = p.PAGO_NOMINA_ID AND c.ID_INTERNO = '9') AS IMSS " .
             "FROM PAGOS_NOMINA p JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID WHERE p.NOMINA_ID IN ($ids)");
+        if ($virtual) {   // pagos de la proyectada: percepciones, gravable y bases vienen de $calc
+            foreach ($virtual['pagos'] as $v) $pagos[] = array('NID' => 0, 'EID' => $v['EID'], 'NUM' => $v['NUM'], 'NOMBRE' => $v['NOMBRE'], 'SD' => $v['SD'], 'PI' => $v['PI'],
+                'SBC' => $v['SBC'], 'DT' => $v['DT'], 'DV' => $v['DV'], 'DC' => $v['DC'], 'AUS' => $v['AUS'], 'B_EXC' => 0, 'B_SMDF' => 0, 'B_RIE' => 0, 'B_INF' => 0, 'B_DIN' => 0, 'B_RET' => 0, 'B_IVCV' => 0,
+                'TP' => 0, 'TG' => 0, 'IRR' => 0, 'MENS' => 0, 'HEX' => 0, 'ISR' => 0, 'IMSS' => 0);
+        }
 
         // Acumulado del mes desde el sistema: las nóminas anteriores del grupo que ya están guardadas (NomNomina) se toman
         // de NomPago en lugar de PAGOS_NOMINA de Microsip
@@ -221,7 +232,7 @@ class NominaModel extends CI_Model {
             if ($guardadas) {
                 $pagos = array_values(array_filter($pagos, function ($p) use ($guardadas) { return !isset($guardadas[(int) $p['NID']]); }));
                 $idsG = implode(',', array_keys($guardadas));
-                foreach ($this->db->query("SELECT n.nominaMicrosipId AS NID, p.empleadoMs AS EID, p.numero AS NUM, p.nombre AS NOMBRE, p.sd AS SD, p.sbc AS SBC, p.diasTrab AS DT, " .
+                foreach ($this->db->query("SELECT n.nominaMicrosipId AS NID, p.empleadoMs AS EID, p.numero AS NUM, p.nombre AS NOMBRE, p.sd AS SD, p.sbc AS SBC, p.diasTrab AS DT, p.diasVac AS DV, " .
                          "p.percep AS TP, p.gravable AS TG, p.irregular AS IRR, p.mens AS MENS, p.hex AS HEX, p.isr AS ISR, p.imss AS IMSS " .
                          "FROM dbo.NomPago p JOIN dbo.NomNomina n ON n.id = p.nomina_id WHERE n.empresa_id = ? AND n.nominaMicrosipId IN ($idsG)", array((int) $empresaId))->result_array() as $p) $pagos[] = $p;
                 $acumSistema = count($guardadas);
@@ -245,10 +256,14 @@ class NominaModel extends CI_Model {
         $sinAjusteNuevos = $this->fecha($sel['FF']) < '2026-11-01';
         $primera = null; foreach ($grupo as $n) if ($n['TN'] === 'N') { $primera = (int) $n['ID']; break; }
         $enPrimera = array(); foreach ($pagos as $p) if ((int) $p['NID'] === $primera) $enPrimera[$p['NUM']] = 1;
-        $previo = array();
+        $previo = array(); $subNuevo = array();
         foreach ($pagos as $p) {
             if ((int) $p['NID'] === $nominaId) continue;
-            if ($sinAjusteNuevos && !isset($enPrimera[$p['NUM']])) continue;
+            if ($sinAjusteNuevos && !isset($enPrimera[$p['NUM']])) {
+                // subsidio causado en sus nóminas anteriores del mes (cada una por separado), por si hay que recuperarlo en la última del mes
+                if (!$especial[(int) $p['NID']]) $subNuevo[$p['NUM']] = (isset($subNuevo[$p['NUM']]) ? $subNuevo[$p['NUM']] : 0) + round($motor->subsidioPeriodo((float) $p['TG'] - (float) $p['IRR'], $diasNom[(int) $p['NID']]), 2);
+                continue;
+            }
             $k = $p['NUM'];
             if (!isset($previo[$k])) $previo[$k] = array('grav' => 0, 'dias' => 0, 'isr' => 0, 'irrEsp' => 0, 'isrEsp' => 0, 'tp' => 0, 'mens' => 0);
             if ($especial[(int) $p['NID']]) {   // aguinaldo y otras especiales: su ISR se recalcula en el ajuste (art. 174 RLISR)
@@ -261,6 +276,7 @@ class NominaModel extends CI_Model {
             $previo[$k]['mens'] += (float) $p['MENS'];
             $previo[$k]['tp'] += (float) $p['TP'] - (float) $p['HEX'] - $irr;
             $previo[$k]['dias'] += $diasNom[(int) $p['NID']];
+            $previo[$k]['dt'] = (isset($previo[$k]['dt']) ? $previo[$k]['dt'] : 0) + (float) $p['DT'] + (float) (isset($p['DV']) ? $p['DV'] : 0);
             // Lo retenido por lo irregular no cuenta para el ajuste mensual del ISR ordinario
             $isrIrr = round($motor->isrIrregularAjuste($previo[$k]['grav'] - $previo[$k]['mens'], $irr, $previo[$k]['dias'], $previo[$k]['mens']), 2);
             $previo[$k]['isr']  += (float) $p['ISR'] - $isrIrr;
@@ -272,9 +288,16 @@ class NominaModel extends CI_Model {
         $fechaNom = $this->fecha($sel['FF']);
         $variable = array();
         foreach ($this->openquery($empresaId, "SELECT i.EMPLEADO_ID AS EID, i.PERCEP_VAR_DIARIA AS V, i.PCTJE_INTEG AS PI, i.SALARIO_DIARIO AS SD FROM INCIDENCIAS i " .
-                 "JOIN PAGOS_NOMINA p ON p.EMPLEADO_ID = i.EMPLEADO_ID AND p.NOMINA_ID = $nominaId " .
-                 "WHERE i.TIPO IN ('I', 'R', 'S', 'P') AND i.FECHA <= '$fechaNom' AND i.FECHA > CAST('$fechaNom' AS DATE) - 800 ORDER BY i.EMPLEADO_ID, i.FECHA, i.INCIDENCIA_ID") as $x) {
+                 ($virtual ? '' : "JOIN PAGOS_NOMINA p ON p.EMPLEADO_ID = i.EMPLEADO_ID AND p.NOMINA_ID = $nominaId ") .
+                 "WHERE i.TIPO IN ('I', 'R', 'S', 'P') " . ($virtual ? 'AND i.EMPLEADO_ID IN (' . $virtual['eids'] . ') ' : '') . "AND i.FECHA <= '$fechaNom' AND i.FECHA > CAST('$fechaNom' AS DATE) - 800 ORDER BY i.EMPLEADO_ID, i.FECHA, i.INCIDENCIA_ID") as $x) {
             $variable[(int) $x['EID']] = array('v' => (float) $x['V'], 'pi' => (float) $x['PI'], 'sd' => (float) $x['SD']);
+        }
+        // Nómina con cálculo anual (art. 97 LISR): el ISR anual a cargo se suma al ISR de la nómina y el saldo a favor va aparte (concepto A)
+        $anual = array();
+        if (in_array(strtoupper(trim((string) $sel['CIA'])), array('1', 'T', 'TRUE', 'S'), true)) {
+            $this->load->model('NominaReportesModel');
+            $an = $this->NominaReportesModel->isrAnual($empresaId, (int) substr($this->fecha($sel['FP']), 0, 4), array());
+            foreach ($an['empleados'] as $x) if ($x['aplica'] && $x['enCalculo']) $anual[$x['numero']] = $x;
         }
         $filas = array(); $res = array('empleados' => 0, 'isrOk' => 0, 'imssOk' => 0, 'isrMs' => 0, 'isrSis' => 0, 'imssMs' => 0, 'imssSis' => 0);
         $dias = $diasNom[$nominaId];
@@ -284,7 +307,7 @@ class NominaModel extends CI_Model {
             // Cálculo completo: percepciones, gravable y bases del IMSS que calculó el motor (no las de Microsip)
             if ($calc !== null && isset($calc[(int) $p['EID']])) {
                 $o = $calc[(int) $p['EID']];
-                foreach (array('TG', 'IRR', 'HEX', 'TP', 'MENS') as $c) $p[$c] = $o[$c];
+                foreach (array('TG', 'IRR', 'HEX', 'TP', 'MENS', 'DT', 'DV') as $c) if (isset($o[$c])) $p[$c] = $o[$c];
                 foreach (array('exc' => 'B_EXC', 'smdf' => 'B_SMDF', 'rie' => 'B_RIE', 'inf' => 'B_INF', 'din' => 'B_DIN', 'ret' => 'B_RET', 'ivcv' => 'B_IVCV') as $b => $c) $p[$c] = $o['bases'][$b];
             }
             $pv = isset($previo[$k]) ? $previo[$k] : array('grav' => 0, 'dias' => 0, 'isr' => 0, 'irrEsp' => 0, 'isrEsp' => 0, 'tp' => 0, 'mens' => 0);
@@ -292,7 +315,8 @@ class NominaModel extends CI_Model {
             $ord = (float) $p['TG'] - $irr;
             $sd = (float) $p['SD'];
             // Exención de salario mínimo (art. 96): Microsip la prueba con el GRAVABLE acumulado del mes + aguinaldo previo (las horas extra
-            // exentas no cuentan). Muestreo 2026-12-31 de 3,511 pagos de SM: 3,505 iguales (con las percepciones: 3,415).
+            // exentas no cuentan) contra salario mínimo × días ACUMULADOS del mes (no los días trabajados, que vienen con decimales: 13.81).
+            // Muestreo 2026-12-31 de 3,511 pagos de SM: 3,505 iguales (con las percepciones: 3,415).
             $isr = $motor->isrAjustado($pv['grav'] + $ord, $pv['dias'] + $dias, $pv['isr'], $irr, $sd, $pv['irrEsp'], $pv['isrEsp'], null, $pv['mens'] + (float) $p['MENS']);
             // Salario mínimo sin parte variable: el patrón paga la cuota obrera (art. 36 LSS)
             // sin parte variable = el SBC no pasa del salario diario integrado con el % del último movimiento
@@ -303,20 +327,34 @@ class NominaModel extends CI_Model {
             $imssObrero = $salMin ? 0.0 : $imss['obrero'];
 
             $isrMs = round((float) $p['ISR'], 2); $imssMs = round((float) $p['IMSS'], 2);
+            // lo retenido en el año sin esta nómina, más el ISR de esta nómina calculado por el sistema, contra el ISR del ejercicio
+            $cargo = 0.0; $favor = 0.0; $esAnual = isset($anual[$k]);
+            if ($esAnual) {
+                $a = $anual[$k];
+                $difA = $a['sinAjuste'] ? 0.0 : round($a['retenido'] - $isrMs + $isr['retencion'] - $a['isrEjercicio'], 2);
+                $cargo = $difA < 0 ? -$difA : 0.0; $favor = max($difA, 0.0);
+            }
+            // Alta sin ajuste mensual (Microsip antes de nov-2026): en la última nómina del mes, si en ésta ya no le toca subsidio, Microsip
+            // recupera el subsidio causado en sus nóminas anteriores del mes (111 ISR ajustado por subsidio / 203 ajuste al subsidio causado)
+            // y lo registra dos veces como ISR (201): ISR = el de la semana + 2 × subsidio recuperado. Validado en e43 ago-2026 (5 de 5).
+            if ($sinAjusteNuevos && !isset($enPrimera[$k]) && (int) $sel['U'] === 1 && $isr['subsidio'] == 0 && empty($isr['exentoSalarioMinimo']) && !empty($subNuevo[$k]))
+                $isr['retencion'] = round($isr['retencion'] + 2 * $subNuevo[$k], 2);
+            $isrRet = round($isr['retencion'] + $cargo, 2);
             $f = array(
                 'eid' => (int) $p['EID'], 'numero' => $k, 'nombre' => $p['NOMBRE'], 'sd' => $sd, 'sbc' => (float) $p['SBC'], 'diasTrab' => (float) $p['DT'], 'diasCot' => (float) $p['DC'],
                 'percepciones' => (float) $p['TP'], 'gravable' => (float) $p['TG'], 'irregular' => $irr,
                 'acumGravable' => round($pv['grav'] + $ord, 2), 'acumDias' => $pv['dias'] + $dias, 'retenidoPrevio' => round($pv['isr'], 2), 'aguinaldoPrevio' => round($pv['irrEsp'], 2), 'isrAguinaldoPrevio' => round($pv['isrEsp'], 2),
                 'isrTarifa' => $isr['isr'], 'subsidio' => $isr['subsidio'], 'isrIrregular' => $isr['isrIrregular'],
-                'isrSistema' => $isr['retencion'], 'isrMicrosip' => $isrMs, 'isrDif' => round($isr['retencion'] - $isrMs, 2),
+                'isrSistema' => $isrRet, 'isrMicrosip' => $isrMs, 'isrDif' => round($isrRet - $isrMs, 2),
+                'isrPeriodo' => $isr['retencion'], 'anual' => $esAnual ? 1 : 0, 'isrAnualCargo' => $cargo, 'saldoFavor' => $favor,
                 'imssSistema' => $imssObrero, 'imssMicrosip' => $imssMs, 'imssDif' => round($imssObrero - $imssMs, 2),
                 'imssPatron' => $imss['patron'], 'salarioMinimo' => $salMin ? 1 : 0,
-                'percepMes' => round($pv['tp'] + (float) $p['TP'] - (float) $p['HEX'] - $irr, 2), 'topeSM' => round($sm * ($pv['dias'] + $dias), 2),   // exención de salario mínimo (informativo)
+                'percepMes' => round($pv['tp'] + (float) $p['TP'] - (float) $p['HEX'] - $irr, 2), 'topeSM' => round($sm * ($pv['dias'] + $dias), 2), 'acumDT' => round((isset($pv['dt']) ? $pv['dt'] : 0) + (float) $p['DT'] + (float) (isset($p['DV']) ? $p['DV'] : 0), 2),   // exención de salario mínimo (informativo)
             );
             $res['empleados']++;
             if (abs($f['isrDif']) < 0.005) $res['isrOk']++;   // exacto al centavo
             if (abs($f['imssDif']) < 0.005) $res['imssOk']++;
-            $res['isrMs'] += $isrMs; $res['isrSis'] += $isr['retencion']; $res['imssMs'] += $imssMs; $res['imssSis'] += $imssObrero;
+            $res['isrMs'] += $isrMs; $res['isrSis'] += $isrRet; $res['imssMs'] += $imssMs; $res['imssSis'] += $imssObrero;
             $filas[] = $f;
         }
         usort($filas, function ($a, $b) { return abs($b['isrDif']) + abs($b['imssDif']) <=> abs($a['isrDif']) + abs($a['imssDif']); });
@@ -396,12 +434,14 @@ class NominaModel extends CI_Model {
      * @return array 'emp' => [EMPLEADO_ID][CONCEPTO_NO_ID] => [cuota, i, origen],
      *               'asignado' => [EMPLEADO_ID][CONCEPTO_NO_ID] => 1 (alguna vez tuvo la asignación o el préstamo)
      */
-    public function periodicosSistema($empresaId, $nominaId, $fi, $ff, $fp)
+    public function periodicosSistema($empresaId, $nominaId, $fi, $ff, $fp, $eids = null)
     {
+        // $eids (lista separada por comas): empleados de una nómina proyectada, que aún no tiene PAGOS_NOMINA
+        $filtro = function ($a) use ($eids, $nominaId) { return $eids !== null ? "WHERE $a.EMPLEADO_ID IN ($eids)" : "JOIN PAGOS_NOMINA p ON p.EMPLEADO_ID = $a.EMPLEADO_ID AND p.NOMINA_ID = " . (int) $nominaId; };
         $nominaId = (int) $nominaId; $emp = array(); $asignado = array();
         foreach ($this->openquery($empresaId, "SELECT ce.EMPLEADO_ID AS EID, ce.CONCEPTO_NO_ID AS CID, ce.CUOTA, ce.SUSPENDIDO AS SUSP, ce.VIGENCIA AS VIG, " .
                  "ce.FECHA_INI_VIGENCIA AS VINI, ce.FECHA_FIN_VIGENCIA AS VFIN FROM CONCEPTOS_EMP ce " .
-                 "JOIN PAGOS_NOMINA p ON p.EMPLEADO_ID = ce.EMPLEADO_ID AND p.NOMINA_ID = $nominaId") as $x) {
+                 $filtro('ce')) as $x) {
             $e = (int) $x['EID']; $c = (int) $x['CID'];
             $asignado[$e][$c] = 1;
             if ($x['SUSP'] === 'S') continue;
@@ -417,7 +457,7 @@ class NominaModel extends CI_Model {
                  " WHERE d.PRESTAMO_EMP_ID = pr.PRESTAMO_EMP_ID AND (n2.FECHA_PAGO < '$fp' OR (n2.FECHA_PAGO = '$fp' AND n2.NOMINA_ID < $nominaId))) AS PAG, " .
                  "(SELECT COUNT(*) FROM PAGOS_NOMINA_DET d JOIN PAGOS_NOMINA p3 ON p3.PAGO_NOMINA_ID = d.PAGO_NOMINA_ID " .
                  " WHERE d.PRESTAMO_EMP_ID = pr.PRESTAMO_EMP_ID AND p3.NOMINA_ID = $antId) AS ANT " .
-                 "FROM PRESTAMOS_EMP pr JOIN PAGOS_NOMINA p ON p.EMPLEADO_ID = pr.EMPLEADO_ID AND p.NOMINA_ID = $nominaId") as $x) {
+                 "FROM PRESTAMOS_EMP pr " . $filtro('pr')) as $x) {
             $e = (int) $x['EID']; $c = (int) $x['CID'];
             $asignado[$e][$c] = 1;
             $ini = $this->fecha($x['INI']);
@@ -443,11 +483,12 @@ class NominaModel extends CI_Model {
      * capturados en la excepción (producción, bonos) todavía de Microsip y se marca qué entrada no
      * coincide con lo que Microsip usó.
      */
-    public function compararConceptos($empresaId, $nominaId, $fuente = 'microsip', $detalle = false)
+    public function compararConceptos($empresaId, $nominaId, $fuente = 'microsip', $detalle = false, array $virtual = null)
     {
-        $sistema = $fuente === 'sistema';
-        $nominaId = (int) $nominaId;
-        $nom = $this->openquery($empresaId, "SELECT n.NOMINA_ID AS ID, n.FECHA_PAGO AS FP, n.FECHA_INICIAL AS FI, n.FECHA_FINAL AS FF, n.DIAS_PERIODO AS DP, n.DIAS_A_COT AS DAC, n.TIPO_NOM AS TN, n.CALCULAR_ISR_ANUAL AS CIA " .
+        // $virtual (nominaVirtual): nómina proyectada que Microsip aún no hace; entradas del sistema y sin nada que comparar
+        $sistema = $fuente === 'sistema' || $virtual !== null;
+        $nominaId = $virtual ? 0 : (int) $nominaId;
+        $nom = $virtual ? array($virtual['nom']) : $this->openquery($empresaId, "SELECT n.NOMINA_ID AS ID, n.FECHA_PAGO AS FP, n.FECHA_INICIAL AS FI, n.FECHA_FINAL AS FF, n.DIAS_PERIODO AS DP, n.DIAS_A_COT AS DAC, n.TIPO_NOM AS TN, n.CALCULAR_ISR_ANUAL AS CIA " .
                                             "FROM NOMINAS n WHERE n.NOMINA_ID = $nominaId");
         if (!$nom) throw new Exception('No encontré esa nómina en Microsip.');
         $nom = $nom[0];
@@ -459,18 +500,21 @@ class NominaModel extends CI_Model {
                  "TRIM(c.ID_INTERNO) AS II, c.TIPO_SAT AS SAT, c.TIPO_PERCEP AS TPC, c.EXENCION_ISR AS EX, c.SALMIN_EXEN AS SME, CAST(c.EXPRESION AS VARCHAR(3000)) AS EXPR FROM CONCEPTOS_NO c") as $c) {
             $defs[(int) $c['ID']] = $c;
         }
-        $pagos = $this->openquery($empresaId,
+        $pagos = $virtual ? $virtual['pagos'] : $this->openquery($empresaId,
             "SELECT p.PAGO_NOMINA_ID AS PID, p.EMPLEADO_ID AS EID, TRIM(e.NUMERO) AS NUM, TRIM(e.NOMBRE_COMPLETO) AS NOMBRE, e.SALARIO_DIARIO AS SD, " .
             "p.JORNADA AS J, p.SALARIO_INTEG AS SBC, p.DIAS_TRAB AS DT, p.DIAS_VAC AS DV, p.DIAS_COT AS DC, p.FALTAS_DEC AS FD, p.DIAS_AUS_IMSS AS AUS, " .
             "p.DIAS_INCAP AS DI, p.HORAS_EXT_DEC AS HE, p.HORAS_EXT AS HEH, p.HORAS_ESP_DEC AS HSP, p.HORAS_ESP AS HSPH, p.TOTAL_PERCEP AS TP, p.TOTAL_RETEN AS TR, p.SBC_EXCED AS B_EXC, p.SBC_SMDF AS B_SMDF, " .
             "p.SBC_RIESGO AS B_RIE, p.SBC_INFON AS B_INF, p.SBC_DIN AS B_DIN, p.SBC_RETIRO AS B_RET, p.SBC_IV_CV AS B_IVCV " .
             "FROM PAGOS_NOMINA p JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID WHERE p.NOMINA_ID = $nominaId");
+        if ($virtual && !$pagos) throw new Exception('No hay empleados activos para la nómina proyectada.');
+        $joinP = function ($a) use ($virtual, $nominaId) { return $virtual ? '' : "JOIN PAGOS_NOMINA p ON p.EMPLEADO_ID = $a.EMPLEADO_ID AND p.NOMINA_ID = $nominaId "; };
+        $andP = function ($a) use ($virtual) { return $virtual ? " AND $a.EMPLEADO_ID IN (" . $virtual['eids'] . ") " : ''; };
         // Historial del SBC (altas, reingresos, modificaciones): si cambió dentro del periodo, las bases del IMSS van por tramos
         $fi = $this->fecha($nom['FI']); $ff = $this->fecha($nom['FF']);
         $hist = array();
         foreach ($this->openquery($empresaId, "SELECT i.EMPLEADO_ID AS EID, i.FECHA AS F, i.SALARIO_INTEG AS SBC FROM INCIDENCIAS i " .
-                 "JOIN PAGOS_NOMINA p ON p.EMPLEADO_ID = i.EMPLEADO_ID AND p.NOMINA_ID = $nominaId " .
-                 "WHERE i.TIPO IN ('I', 'R', 'S', 'P') AND i.SALARIO_INTEG > 0 AND i.FECHA <= '$ff' AND i.FECHA > CAST('$fi' AS DATE) - 400 ORDER BY i.EMPLEADO_ID, i.FECHA") as $x) {
+                 $joinP('i') .
+                 "WHERE i.TIPO IN ('I', 'R', 'S', 'P') " . $andP('i') . "AND i.SALARIO_INTEG > 0 AND i.FECHA <= '$ff' AND i.FECHA > CAST('$fi' AS DATE) - 400 ORDER BY i.EMPLEADO_ID, i.FECHA") as $x) {
             $hist[(int) $x['EID']][] = array('f' => $this->fecha($x['F']), 'sbc' => (float) $x['SBC']);
         }
         $tramos = function ($eid, $sbcPago) use ($hist, $fi) {
@@ -490,7 +534,7 @@ class NominaModel extends CI_Model {
         // Días de incapacidad dentro del periodo (Microsip los toma de INCAPACIDADES; no le quitan el séptimo)
         $incap = array();
         foreach ($this->openquery($empresaId, "SELECT i.EMPLEADO_ID AS EID, i.FECHA AS F, i.DIAS AS D FROM INCAPACIDADES i " .
-                 "JOIN PAGOS_NOMINA p ON p.EMPLEADO_ID = i.EMPLEADO_ID AND p.NOMINA_ID = $nominaId WHERE i.FECHA <= '$ff' AND i.FECHA + i.DIAS > '$fi'") as $x) {
+                 $joinP('i') . "WHERE i.FECHA <= '$ff' AND i.FECHA + i.DIAS > '$fi'" . $andP('i')) as $x) {
             $ini = max($this->fecha($x['F']), $fi);
             $fin = min(date('Y-m-d', strtotime($this->fecha($x['F']) . ' 12:00 +' . ((int) $x['D'] - 1) . ' days')), $ff);
             $n = (int) round((strtotime($fin . ' 12:00') - strtotime($ini . ' 12:00')) / 86400) + 1;
@@ -502,7 +546,17 @@ class NominaModel extends CI_Model {
             $v = (int) round((float) $hhmm);
             return intdiv($v, 100) + ($v % 100) / 60;
         };
-        $det = array();
+        $det = array(); $tplImp = array();
+        if ($virtual) {
+            foreach ($virtual['plantillaDet'] as $d) $tplImp[(int) $d['EID']][(int) $d['CID']] = (isset($tplImp[(int) $d['EID']][(int) $d['CID']]) ? $tplImp[(int) $d['EID']][(int) $d['CID']] : 0) + (float) $d['I'];
+            // Base de cada empleado: su pago de la nómina plantilla, solo sueldo/séptimo y conceptos por fórmula (no capturados);
+            // lo demás lo ponen el TXT, los ajustes de la semana y las asignaciones
+            foreach ($virtual['plantillaDet'] as $d) {
+                $c = isset($defs[(int) $d['CID']]) ? $defs[(int) $d['CID']] : null;
+                if (!$c || !(in_array($c['II'], array('1', '2'), true) || (($c['II'] === null || $c['II'] === '') && $c['TC'] !== '$'))) continue;
+                $det[-(int) $d['EID']][(int) $d['CID']] = array('cuota' => (float) $d['CUOTA'], 'u' => 0.0, 'i' => 0.0, 'g' => 0.0, 'x' => 0.0);
+            }
+        } else
         foreach ($this->openquery($empresaId, "SELECT d.PAGO_NOMINA_ID AS PID, d.CONCEPTO_NO_ID AS CID, d.CUOTA, d.UNIDADES AS U, d.IMPORTE AS I, " .
                  "d.IMPORTE_GRAVABLE AS G, d.IMPORTE_EXENTO AS X FROM PAGOS_NOMINA_DET d JOIN PAGOS_NOMINA p ON p.PAGO_NOMINA_ID = d.PAGO_NOMINA_ID " .
                  "WHERE p.NOMINA_ID = $nominaId") as $d) {
@@ -538,13 +592,13 @@ class NominaModel extends CI_Model {
         $entradas = null; $excep = array(); $porClave = array(); $porInterno = array(); $periodicos = null; $txtCids = array();
         if ($sistema) {
             $entradas = $this->entradasSistema($empresaId, $fi);
-            $periodicos = $this->periodicosSistema($empresaId, $nominaId, $fi, $ff, $fp);
+            $periodicos = $this->periodicosSistema($empresaId, $nominaId, $fi, $ff, $fp, $virtual ? $virtual['eids'] : null);
             foreach ($defs as $id => $c) {
                 $porClave[$c['CL']] = $id;
                 if ($c['II'] !== null && $c['II'] !== '' && !isset($porInterno[$c['II']])) $porInterno[$c['II']] = $id;
             }
             $min = null; $tmp = array();
-            foreach ($this->openquery($empresaId, "SELECT x.EMPLEADO_ID AS EID, x.FECHA_HORA_CREACION AS FC, x.FECHA_HORA_ULT_MODIF AS FM FROM EXCEP_EMPLEADOS x WHERE x.NOMINA_ID = $nominaId") as $x) {
+            foreach ($virtual ? array() : $this->openquery($empresaId, "SELECT x.EMPLEADO_ID AS EID, x.FECHA_HORA_CREACION AS FC, x.FECHA_HORA_ULT_MODIF AS FM FROM EXCEP_EMPLEADOS x WHERE x.NOMINA_ID = $nominaId") as $x) {
                 $fc = strtotime($x['FC'] instanceof DateTime ? $x['FC']->format('Y-m-d H:i:s') : substr((string) $x['FC'], 0, 19));
                 $fm = strtotime($x['FM'] instanceof DateTime ? $x['FM']->format('Y-m-d H:i:s') : substr((string) $x['FM'], 0, 19));
                 $tmp[(int) $x['EID']] = array($fc, $fm);
@@ -555,15 +609,16 @@ class NominaModel extends CI_Model {
                 $excep[$e] = $t[0] > $min + 120 ? 'capturada a mano en Microsip' : ($t[1] > $t[0] + 60 ? 'modificada en Microsip después de importar' : 'importada');
             }
         }
-        $sinTxt = 0; $entradasOk = 0; $conTxt = array();
+        $sinTxt = 0; $entradasOk = 0; $conTxt = array(); $sinTxtNum = array();
         $calc = array(); $porPago = array();
         foreach ($pagos as $p) {
             $pid = (int) $p['PID']; $eid = (int) $p['EID'];
             $lineas = isset($det[$pid]) ? $det[$pid] : array();
+            if ($virtual && isset($incap[$eid])) $p['DC'] = max(0.0, round((float) $p['DC'] - $incap[$eid], 4));   // la incapacidad no cotiza
             $lcalc = $lineas; $entDif = array(); $cero = array(); $entradasPend = false; $capCids = array();
             $j = (float) $p['J'] > 0 ? (float) $p['J'] : 8;
             if ($sistema) {
-                if (!isset($entradas['empleados'][$p['NUM']])) { $sinTxt++; $entDif[] = array('campo' => 'Sin renglón en el TXT del sistema', 'sis' => '', 'ms' => ''); }
+                if (!isset($entradas['empleados'][$p['NUM']])) { $sinTxt++; $sinTxtNum[] = $p['NUM']; $entDif[] = array('campo' => 'Sin renglón en el TXT del sistema', 'sis' => '', 'ms' => ''); }
                 else {
                     $t = $entradas['empleados'][$p['NUM']]; $conTxt[$p['NUM']] = 1;
                     // Faltas del TXT (de 6 días) llevadas a la semana de 7, como lo hace Microsip al importar: 1.2 → 1.4
@@ -593,7 +648,8 @@ class NominaModel extends CI_Model {
                         $v = $t['conceptos'][$k];
                         if (!isset($lcalc[$cid])) $lcalc[$cid] = array('cuota' => 0.0, 'u' => 0.0, 'i' => 0.0, 'g' => 0.0, 'x' => 0.0);
                         if ($tc === '$' && abs($v - 1) < 0.0001) {
-                            // el TXT solo dice que aplica ("1"): el importe es el que se captura en Microsip
+                            // el TXT solo dice que aplica ("1"): el importe es el que se captura en Microsip; en la proyectada, el de la semana anterior
+                            if ($virtual && isset($tplImp[$eid][$cid])) $lcalc[$cid]['i'] = $tplImp[$eid][$cid];
                         } elseif ($tc === '$') {
                             if ($enMs && abs($lineas[$cid]['i'] - $v) >= 0.005) $entDif[] = array('campo' => 'Importe ' . $k . ' ' . trim($defs[$cid]['NOMBRE']), 'sis' => $v, 'ms' => round($lineas[$cid]['i'], 2));
                             $lcalc[$cid]['i'] = $v;
@@ -604,6 +660,7 @@ class NominaModel extends CI_Model {
                     // sueldo y séptimo solo si Microsip no trajo ninguno (renglón rechazado); hay empleados sin séptimo
                     $conSueldo = false; foreach ($lineas as $cid => $l) if (isset($defs[$cid]) && in_array($defs[$cid]['II'], array('1', '2'), true)) $conSueldo = true;
                     if ($dt > 0 && !$conSueldo) { $agrega('1'); $agrega('2'); }
+                    if ($virtual && $dt <= 0) foreach ($lcalc as $cid => $l) if (isset($defs[$cid]) && in_array($defs[$cid]['II'], array('1', '2'), true)) unset($lcalc[$cid]);   // sin días no hay sueldo ni séptimo (la plantilla sí los traía)
                     if ($dv > 0) $agrega('3');
                     if ($t['horasExt'] > 0) $agrega('4');
                 }
@@ -633,10 +690,17 @@ class NominaModel extends CI_Model {
                 $entradasPend = isset($entradas['empleados'][$p['NUM']]) && $entDif && count($entDif) === count($cero);   // se decide al calcular
                 if (isset($entradas['empleados'][$p['NUM']]) && !$entDif) $entradasOk++;
             }
+            // Proyectada: alta nueva sin pago anterior y sin renglón en el TXT: sueldo y séptimo por los días
+            if ($virtual && !$lineas && (float) $p['DT'] > 0) foreach (array('1', '2') as $iiS) if (isset($porInterno[$iiS]) && !isset($lcalc[$porInterno[$iiS]])) $lcalc[$porInterno[$iiS]] = array('cuota' => 0.0, 'u' => 0.0, 'i' => 0.0, 'g' => 0.0, 'x' => 0.0);
             // Salario diario del pago (el de hoy en EMPLEADOS puede haber cambiado): sale del sueldo o del séptimo
             $sd = (float) $p['SD'];
             foreach ($lineas as $cid => $l) {
-                if (isset($defs[$cid]) && in_array($defs[$cid]['II'], array('1', '2', '3'), true) && $l['u'] > 0) { $x = $l['i'] / $l['u']; if (abs($x - (float) $p['SD']) >= 0.006) $sd = round($x, 2); break; }
+                if (isset($defs[$cid]) && in_array($defs[$cid]['II'], array('1', '2', '3'), true) && $l['u'] > 0) {
+                    $x = $l['i'] / $l['u'];
+                    // con los decimales que reproducen el importe (Microsip guarda a veces el salario con 3 o 4: 341.412)
+                    if (abs($x - (float) $p['SD']) >= 0.006) { $sd = round($x, 4); foreach (array(2, 3) as $dec) if (abs(round(round($x, $dec) * $l['u'], 2) - $l['i']) < 0.005) { $sd = round($x, $dec); break; } }
+                    break;
+                }
             }
             $lista = array();
             foreach ($lcalc as $cid => $l) {
@@ -662,7 +726,7 @@ class NominaModel extends CI_Model {
                 if ($c['naturaleza'] !== 'P') continue;
                 $x = $r[$c['clave']];
                 $tp += $x['importe']; $tg += $x['gravable'];
-                if (in_array($c['tipoSat'], array(2, 21), true)) $irr += $x['gravable'];
+                if (in_array($c['tipoSat'], array(2, 21), true) && $c['tipoPercep'] !== 'A') $irr += $x['gravable'];   // de tipo A (p. ej. PVA de e22): ordinario, como Microsip
                 elseif ($c['tipoPercep'] === 'B') $mens += $x['gravable'];
                 if (!in_array($c['tipoSat'], array(5, 19), true)) $hex += $x['importe'] - $x['gravable'];
             }
@@ -671,26 +735,20 @@ class NominaModel extends CI_Model {
                 if (!isset($defs[$cid]) || !in_array($defs[$cid]['II'], $aparte, true) || $defs[$cid]['NAT'] !== 'P') continue;
                 $tp += $l['i']; $tg += $l['g'];
                 if (!in_array((int) $defs[$cid]['SAT'], array(5, 19), true)) $hex += $l['i'] - $l['g'];
-                if (in_array((int) $defs[$cid]['SAT'], array(2, 21), true)) $irr += $l['g'];
+                if (in_array((int) $defs[$cid]['SAT'], array(2, 21), true) && $defs[$cid]['TPC'] !== 'A') $irr += $l['g'];
                 elseif ($defs[$cid]['TPC'] === 'B') $mens += $l['g'];
             }
             $dc = (float) $p['DC'];
-            $calc[$eid] = array('TG' => round($tg, 2), 'IRR' => round($irr, 2), 'HEX' => round($hex, 2), 'TP' => round($tp, 2), 'MENS' => round($mens, 2),
+            $calc[$eid] = array('TG' => round($tg, 2), 'IRR' => round($irr, 2), 'HEX' => round($hex, 2), 'TP' => round($tp, 2), 'MENS' => round($mens, 2), 'DT' => (float) $p['DT'], 'DV' => (float) $p['DV'],
                                 'bases' => $motor->basesImss($tramos($eid, (float) $p['SBC']), $dc, (float) $p['AUS'], 0));
-            $porPago[$eid] = array('p' => $p, 'lista' => $lista, 'r' => $r, 'lineas' => $lineas, 'sd' => $sd, 'entradas' => $entDif,
+            $porPago[$eid] = array('p' => $p, 'lista' => $lista, 'r' => $r, 'lineas' => $lineas, 'sd' => $sd, 'entradas' => $virtual ? array() : $entDif,
                                    'excepcion' => $sistema ? (isset($excep[$eid]) ? $excep[$eid] : 'sin excepción en Microsip') : null);
         }
 
         // ISR e IMSS con el gravable y las bases calculadas (el acumulado del mes sale de las nóminas anteriores de Microsip)
-        $isrImss = $this->compararNomina($empresaId, $nominaId, $calc);
+        $isrImss = $this->compararNomina($empresaId, $nominaId, $calc, $virtual);
         $ii = array(); foreach ($isrImss['filas'] as $f) $ii[$f['eid']] = $f;
-        // Nómina con cálculo anual (art. 97 LISR): el saldo a favor sale en el concepto A y el ISR a cargo se suma al ISR de la nómina
-        $anual = array();
-        if (in_array(strtoupper(trim((string) $nom['CIA'])), array('1', 'T', 'TRUE', 'S'), true)) {
-            $this->load->model('NominaReportesModel');
-            $an = $this->NominaReportesModel->isrAnual($empresaId, (int) substr($fp, 0, 4), array());
-            foreach ($an['empleados'] as $x) if ($x['aplica'] && $x['enCalculo']) $anual[$x['numero']] = $x;
-        }
+        // Cálculo anual (art. 97 LISR): compararNomina ya suma el ISR a cargo a isrSistema y da el saldo a favor (concepto A)
 
         $conceptos = array(); $filas = array(); $ok = 0;
         // concepto de Microsip para cada ID_INTERNO (ISR 8, IMSS 9, saldo a favor A): el de clave menor
@@ -734,24 +792,18 @@ class NominaModel extends CI_Model {
             }
             // ISR, IMSS y los ajustes que se toman de Microsip
             $f = isset($ii[$eid]) ? $ii[$eid] : null;
-            $difAnual = null;
-            if ($f && isset($anual[$p['NUM']])) {
-                $a = $anual[$p['NUM']]; $isrMsPago = 0.0;
-                foreach ($x['lineas'] as $cid => $l) if (isset($defs[$cid]) && $defs[$cid]['II'] === '8') $isrMsPago += $l['i'];
-                // lo retenido en el año, con el ISR normal de esta nómina calculado por el sistema
-                $difAnual = $a['sinAjuste'] ? 0.0 : round($a['retenido'] - $isrMsPago + $f['isrSistema'] - $a['isrEjercicio'], 2);
-            }
+            $difAnual = $f && $f['anual'] ? $f['saldoFavor'] : null;   // saldo a favor del cálculo anual
             // ISR, IMSS y saldo a favor que el sistema calcula aunque Microsip no traiga el renglón (lo retuvo en 0)
             $lineasAp = $x['lineas']; $hay = array();
             foreach ($lineasAp as $cid => $l) if (isset($defs[$cid])) $hay[$defs[$cid]['II']] = 1;
             if ($f) {
-                $faltan = array('8' => $f['isrSistema'] + ($difAnual !== null && $difAnual < 0 ? -$difAnual : 0), '9' => $f['imssSistema'], 'A' => $difAnual !== null ? max($difAnual, 0.0) : 0.0);
+                $faltan = array('8' => $f['isrSistema'], '9' => $f['imssSistema'], 'A' => $difAnual !== null ? max($difAnual, 0.0) : 0.0);
                 foreach ($faltan as $iiF => $v) if (!isset($hay[$iiF]) && abs($v) >= 0.005 && isset($porII[$iiF])) $lineasAp[$porII[$iiF]] = array('cuota' => 0.0, 'u' => 0.0, 'i' => 0.0, 'g' => 0.0, 'x' => 0.0);
             }
             foreach ($lineasAp as $cid => $l) {
                 if (!isset($defs[$cid]) || !in_array($defs[$cid]['II'], $aparte, true)) continue;
                 $c = $defs[$cid]; $ms = round($l['i'], 2);
-                if ($c['II'] === '8' && $f) $sis = $isrLinea = round($f['isrSistema'] + ($difAnual !== null && $difAnual < 0 ? -$difAnual : 0), 2);
+                if ($c['II'] === '8' && $f) $sis = $isrLinea = $f['isrSistema'];
                 elseif ($c['II'] === 'A' && $difAnual !== null) $sis = max($difAnual, 0.0);
                 elseif ($c['II'] === '9' && $f) $sis = $f['imssSistema'];
                 elseif ($c['II'] === '7') $sis = 0.0;   // subsidio entregado: desde 2024 ya no se paga en efectivo
@@ -800,8 +852,77 @@ class NominaModel extends CI_Model {
             if ($resumen['txtSinPago']) $resumen['avisos'][] = count($resumen['txtSinPago']) . ' empleado(s) del TXT sin pago en esta nómina de Microsip: ' . implode(', ', array_slice($resumen['txtSinPago'], 0, 15)) . (count($resumen['txtSinPago']) > 15 ? '…' : '') . '.';
         }
         if ($detalle) $resumen['nomina'] = array('id' => $nominaId, 'tipo' => $nom['TN'], 'fi' => $fi, 'ff' => $ff, 'fp' => $fp);
+        if ($virtual) { $resumen['proyectada'] = array('fi' => $fi, 'ff' => $ff, 'fp' => $fp, 'plantilla' => $virtual['plantillaFf'], 'ultimaDelMes' => $nom['U'], 'sinTxt' => $sinTxtNum); $resumen['avisos'] = array_merge($virtual['avisos'], $resumen['avisos']); }
         return array('resumen' => $resumen,
                      'conceptos' => array_values($conceptos), 'filas' => $filas);
+    }
+
+    // ---------------- Nómina proyectada (la que Microsip todavía no hace) ----------------
+    /**
+     * Arma la nómina ordinaria siguiente a la plantilla (por omisión, la última de Microsip) sin PAGOS_NOMINA:
+     * periodo, fecha de pago y "última del mes" (la siguiente semana ya cae en otro mes); empleados activos en el
+     * periodo con el salario diario, SBC y % de integración vigentes al final del periodo (INCIDENCIAS); días completos
+     * o desde el alta / hasta la baja. Las entradas (días, faltas, horas extra, premios, capturados) las pone el TXT
+     * del sistema y los periódicos las asignaciones (compararConceptos con $virtual).
+     */
+    public function nominaVirtual($empresaId, $plantillaId = 0)
+    {
+        $plantillaId = (int) $plantillaId;
+        $t = $this->openquery($empresaId, "SELECT FIRST 1 n.NOMINA_ID AS ID, n.FECHA_INICIAL AS FI, n.FECHA_FINAL AS FF, n.FECHA_PAGO AS FP, n.DIAS_PERIODO AS DP, n.DIAS_A_COT AS DAC " .
+                                         "FROM NOMINAS n WHERE " . ($plantillaId ? "n.NOMINA_ID = $plantillaId" : "n.TIPO_NOM = 'N'") . " ORDER BY n.FECHA_FINAL DESC");
+        if (!$t) throw new Exception('No encontré la nómina de Microsip que sirve de plantilla.');
+        $t = $t[0];
+        $dp = (int) round((float) $t['DP'] > 0 ? (float) $t['DP'] : 7);
+        $dia = function ($f, $n) { return date('Y-m-d', strtotime($f . ' 12:00 ' . ($n >= 0 ? '+' : '') . $n . ' days')); };
+        $tff = $this->fecha($t['FF']);
+        $fi = $dia($tff, 1); $ff = $dia($tff, $dp); $fp = $dia($ff, 5);
+        $u = substr($dia($ff, $dp), 5, 2) !== substr($ff, 5, 2) ? 1 : 0;
+        $nom = array('ID' => 0, 'FI' => $fi, 'FF' => $ff, 'FP' => $fp, 'DP' => $dp, 'DAC' => (float) $t['DAC'], 'TN' => 'N', 'CIA' => 0, 'U' => $u);
+
+        // Empleados activos en el periodo: alta a más tardar al final y (activo hoy o con baja desde el inicio del periodo)
+        $bajas = array();
+        foreach ($this->openquery($empresaId, "SELECT i.EMPLEADO_ID AS EID, MIN(i.FECHA) AS F FROM INCIDENCIAS i WHERE i.TIPO = 'B' AND i.FECHA >= '$fi' GROUP BY i.EMPLEADO_ID") as $x)
+            $bajas[(int) $x['EID']] = $this->fecha($x['F']);
+        // Jornada y frecuencia de pago de los empleados de la plantilla: solo entran los de esas frecuencias (semanal)
+        $jor = array(); $frec = array();
+        foreach ($this->openquery($empresaId, "SELECT p.EMPLEADO_ID AS EID, p.JORNADA AS J, e.FREPAG_ID AS FR FROM PAGOS_NOMINA p JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID WHERE p.NOMINA_ID = " . (int) $t['ID']) as $x) {
+            $jor[(int) $x['EID']] = (float) $x['J']; $frec[(string) $x['FR']] = 1;
+        }
+        $emp = array();
+        foreach ($this->openquery($empresaId, "SELECT e.EMPLEADO_ID AS EID, TRIM(e.NUMERO) AS NUM, TRIM(e.NOMBRE_COMPLETO) AS NOMBRE, e.SALARIO_DIARIO AS SD, e.SALARIO_INTEG AS SBC, " .
+                 "e.PCTJE_INTEG AS PI, e.JORNADA AS J, e.FECHA_INGRESO AS FING, e.ESTATUS AS EST, e.FREPAG_ID AS FR FROM EMPLEADOS e WHERE e.FECHA_INGRESO <= '$ff'") as $e) {
+            $eid = (int) $e['EID'];
+            if ($e['EST'] !== 'A' && !isset($bajas[$eid])) continue;
+            if ($frec && !isset($frec[(string) $e['FR']])) continue;
+            $emp[$eid] = $e;
+        }
+        if (!$emp) throw new Exception('No hay empleados activos en el periodo ' . $fi . ' a ' . $ff . '.');
+        $eids = implode(',', array_keys($emp));
+        // Salario vigente al final del periodo (último movimiento afiliatorio)
+        $sal = array();
+        foreach ($this->openquery($empresaId, "SELECT i.EMPLEADO_ID AS EID, i.SALARIO_DIARIO AS SD, i.SALARIO_INTEG AS SBC, i.PCTJE_INTEG AS PI FROM INCIDENCIAS i " .
+                 "WHERE i.TIPO IN ('I', 'R', 'S', 'P') AND i.EMPLEADO_ID IN ($eids) AND i.FECHA <= '$ff' AND i.FECHA > CAST('$ff' AS DATE) - 1500 ORDER BY i.EMPLEADO_ID, i.FECHA, i.INCIDENCIA_ID") as $x)
+            $sal[(int) $x['EID']] = $x;
+        // Jornada y pago anterior (plantilla)
+        $plantillaDet = array();
+        foreach ($this->openquery($empresaId, "SELECT p.EMPLEADO_ID AS EID, d.CONCEPTO_NO_ID AS CID, d.CUOTA, d.IMPORTE AS I FROM PAGOS_NOMINA_DET d JOIN PAGOS_NOMINA p ON p.PAGO_NOMINA_ID = d.PAGO_NOMINA_ID " .
+                 "WHERE p.NOMINA_ID = " . (int) $t['ID']) as $x) $plantillaDet[] = $x;
+        $pagos = array(); $altas = 0; $conBaja = 0;
+        foreach ($emp as $eid => $e) {
+            $ini = max($fi, $this->fecha($e['FING'])); $fin = isset($bajas[$eid]) ? min($ff, $bajas[$eid]) : $ff;
+            $dias = max(0, (int) round((strtotime($fin . ' 12:00') - strtotime($ini . ' 12:00')) / 86400) + 1);
+            if ($ini > $fi) $altas++;
+            if (isset($bajas[$eid]) && $bajas[$eid] <= $ff) $conBaja++;
+            $s = isset($sal[$eid]) ? $sal[$eid] : $e;
+            $pagos[] = array('PID' => -$eid, 'EID' => $eid, 'NUM' => $e['NUM'], 'NOMBRE' => $e['NOMBRE'], 'SD' => (float) $s['SD'], 'PI' => (float) $s['PI'],
+                'J' => isset($jor[$eid]) ? $jor[$eid] : (float) $e['J'], 'SBC' => (float) $s['SBC'], 'DT' => min($dias, $dp), 'DV' => 0, 'DC' => round((float) $t['DAC'] * min($dias, $dp) / $dp, 4),
+                'FD' => 0, 'AUS' => 0, 'DI' => 0, 'HE' => 0, 'HEH' => '0', 'HSP' => 0, 'HSPH' => '0', 'TP' => 0, 'TR' => 0,
+                'B_EXC' => 0, 'B_SMDF' => 0, 'B_RIE' => 0, 'B_INF' => 0, 'B_DIN' => 0, 'B_RET' => 0, 'B_IVCV' => 0);
+        }
+        usort($pagos, function ($a, $b) { return strcmp($a['NUM'], $b['NUM']); });
+        $avisos = array('Nómina proyectada del ' . $fi . ' al ' . $ff . ' (pago ' . $fp . ($u ? ', última del mes' : '') . '): ' . count($pagos) . ' empleados activos'
+                        . ($altas ? ', ' . $altas . ' alta(s) en la semana' : '') . ($conBaja ? ', ' . $conBaja . ' baja(s) en la semana' : '') . '. Plantilla: nómina de Microsip al ' . $tff . '.');
+        return array('nom' => $nom, 'pagos' => $pagos, 'eids' => $eids, 'plantilla' => (int) $t['ID'], 'plantillaFf' => $tff, 'plantillaDet' => $plantillaDet, 'avisos' => $avisos);
     }
 
     // ---------------- Nómina guardada en el sistema (application/sql/nomina_guardada.sql) ----------------

@@ -943,16 +943,18 @@ class NominaReportesModel extends CI_Model {
             // Como Microsip: el año completo se mide con la fecha de ingreso (antigüedad reconocida, aunque el alta en esta empresa
             // sea posterior, p. ej. si viene de otra empresa del grupo); el último alta o reingreso del año solo se avisa.
             // Baja = la última baja hasta fin de año sin alta o reingreso posterior.
-            $ingreso = self::f($e['FING']); $baja = null; $alta = null;
+            // Reingreso (R) en el año después de una baja: no trabajó el año completo y Microsip no le hace el cálculo (111353 de la 32)
+            $ingreso = self::f($e['FING']); $baja = null; $alta = null; $reingreso = null;
             foreach (isset($movs[$id]) ? $movs[$id] : array() as $m) {
                 if ($m['tipo'] === 'B') $baja = $m['fecha'];
-                else { $baja = null; if ($m['fecha'] > $del) $alta = $m['fecha']; }
+                else { $baja = null; if ($m['fecha'] > $del) $alta = $m['fecha']; if ($m['tipo'] === 'R' && $m['fecha'] > $del) $reingreso = $m['fecha']; }
             }
             if ($alta && $ingreso && $alta <= $ingreso) $alta = null;
             foreach (array('percepciones', 'gravable', 'exento', 'subsidio', 'retenido', 'subeEntregado', 'pagadoMicrosip') as $k) $a[$k] = round($a[$k], 2);
             $motivo = '';
             if (self::t($e['CALC']) === 'N') $motivo = 'Presenta su declaración (sin cálculo anual)';
             elseif ($ingreso && $ingreso > $del) $motivo = 'Ingresó el ' . date('d/m/Y', strtotime($ingreso));
+            elseif ($reingreso) $motivo = 'Reingresó el ' . date('d/m/Y', strtotime($reingreso));
             elseif ($baja && $baja < "$anio-12-01") $motivo = 'Baja el ' . date('d/m/Y', strtotime($baja));
             elseif ($a['percepciones'] > $tope) $motivo = 'Ingresos mayores a $400,000';
             $isrAnual = $isrTarifa($a['gravable']);

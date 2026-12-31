@@ -87,7 +87,7 @@ var NomCalc = {
             NomCalc.filas = r.filas;
             NomCalc.fnResumen(r.resumen);
             NomCalc.fnPintar();
-            $('#nkCardCompleto, #nkCardEntradas').hide(); $('#nkCardIsr').show();
+            $('#nkCardCompleto, #nkCardEntradas, #nkCardProy').hide(); $('#nkCardIsr').show();
         }).fail(function (x) { swal('No se pudo', 'Error ' + x.status, 'error'); })
           .always(function () { b.prop('disabled', false).html('<i class="fa fa-balance-scale"></i> Calcular y comparar'); });
     },
@@ -122,9 +122,43 @@ var NomCalc = {
                     : tarjeta('Tarifas usadas', s.anioTarifa, s.nominasDelMes + ' nómina(s) en el mes para el ajuste del ISR', '#555')) + NomCalc.fnAvisos(s.avisos)
             ).show();
             NomCalc.fnPintarCompleto();
-            $('#nkCardIsr').hide(); $('#nkCardCompleto').show(); $('#nkCardEntradas').toggle(s.fuente === 'sistema');
+            $('#nkCardIsr, #nkCardProy').hide(); $('#nkCardCompleto').show(); $('#nkCardEntradas').toggle(s.fuente === 'sistema');
         }).fail(function (x) { swal('No se pudo', 'Error ' + x.status, 'error'); })
           .always(function () { b.prop('disabled', false).html('<i class="fa fa-list-alt"></i> Cálculo completo'); });
+    },
+
+    fnProyectada: function () {
+        if (!$('#nkEmpresa').val()) { swal('Aviso', 'Elige la empresa.', 'warning'); return; }
+        var b = $('#nkProyectada').prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> Calculando…');
+        $.post('NominaCalculo/proyectada', { empresa: $('#nkEmpresa').val() }, null, 'json').done(function (r) {
+            if (!r || !Number(r.exito)) { swal('No se pudo', (r && r.mensaje) || 'Error', 'error'); return; }
+            var s = r.resumen, py = s.proyectada, tp = 0, tr = 0, tn = 0;
+            $.each(r.filas, function (i, f) { tp += f.percep; tr += f.reten; tn += f.neto; });
+            var tarjeta = function (titulo, valor, sub, color) {
+                return '<div class="col-md-4"><div class="card"><div class="card-body py-2"><div class="text-muted" style="font-size:12px;">' + titulo
+                     + '</div><h4 class="mb-0" style="color:' + color + '">' + valor + '</h4><small class="text-muted">' + sub + '</small></div></div></div>';
+            };
+            $('#nkResumen').html(
+                tarjeta('Nómina proyectada', py.fi + ' a ' + py.ff, 'Pago ' + py.fp + (Number(py.ultimaDelMes) ? ' · última del mes' : '') + ' · semana anterior: Microsip al ' + py.plantilla, '#1976d2') +
+                tarjeta('Neto a pagar', '$' + NomCalc.m(tn), r.filas.length + ' empleados · percepciones $' + NomCalc.m(tp) + ' · retenciones $' + NomCalc.m(tr), '#2e7d32') +
+                tarjeta('Sin renglón en el TXT', py.sinTxt.length, py.sinTxt.length ? 'Se calculan con la semana completa: ' + NomCalc.esc(py.sinTxt.slice(0, 12).join(', ')) + (py.sinTxt.length > 12 ? '…' : '') : 'Todos tienen sus entradas del sistema', py.sinTxt.length ? '#e65100' : '#2e7d32')
+                + NomCalc.fnAvisos(s.avisos)
+            ).show();
+            var h = '';
+            $.each(r.conceptos, function (i, c) { h += '<tr><td>' + NomCalc.esc(c.clave) + '</td><td>' + NomCalc.esc(c.nombre) + '</td><td class="text-right">' + NomCalc.m(c.importe) + '</td></tr>'; });
+            $('#nkProyConceptos tbody').html(h);
+            h = '';
+            $.each(r.filas, function (i, f) {
+                var det = $.map(f.conceptos, function (c) { return (c.nat === 'P' ? '' : '−') + NomCalc.esc(c.clave + ' ' + c.nombre) + ' ' + NomCalc.m(c.importe); }).join(' · ');
+                h += '<tr class="nk-proy" style="cursor:pointer;"><td>' + NomCalc.esc(f.numero) + '</td><td class="nk-nombre" title="' + NomCalc.esc(f.nombre) + '">' + NomCalc.esc(f.nombre) + '</td>'
+                   + '<td class="text-right">' + NomCalc.m(f.sd) + '</td><td class="text-right">' + f.diasTrab + '</td><td class="text-right">' + (f.diasVac || '') + '</td><td class="text-right">' + (f.faltas || '') + '</td>'
+                   + '<td class="text-right">' + (f.horasExt || '') + '</td><td class="text-right">' + NomCalc.m(f.percep) + '</td><td class="text-right">' + NomCalc.m(f.reten) + '</td><td class="text-right"><b>' + NomCalc.m(f.neto) + '</b></td></tr>'
+                   + '<tr style="display:none;"><td></td><td colspan="9" class="text-muted" style="white-space:normal;">' + det + '</td></tr>';
+            });
+            $('#nkProyEmp tbody').html(h);
+            $('#nkCardIsr, #nkCardCompleto, #nkCardEntradas').hide(); $('#nkCardProy').show();
+        }).fail(function (x) { swal('No se pudo', 'Error ' + x.status, 'error'); })
+          .always(function () { b.prop('disabled', false).html('<i class="fa fa-forward"></i> Nómina proyectada'); });
     },
 
     fnPintarCompleto: function () {
@@ -204,6 +238,8 @@ $(function () {
     $('#nkEmpresa').on('change', function () { try { localStorage.setItem('nkEmpresa', $(this).val()); } catch (e) {} NomCalc.fnNominas(); });
     $('#nkComparar').on('click', NomCalc.fnComparar);
     $('#nkCompleto').on('click', NomCalc.fnCompleto);
+    $('#nkProyectada').on('click', NomCalc.fnProyectada);
+    $('#nkProyEmp').on('click', 'tr.nk-proy', function () { $(this).next().toggle(); });
     $('#nkGuardar').on('click', NomCalc.fnGuardar);
     $('#nkGuardadas').on('click', '.nk-cerrar', NomCalc.fnCerrar);
     $('#nkSoloDif').on('change', function () { NomCalc.fnPintar(); NomCalc.fnPintarCompleto(); });

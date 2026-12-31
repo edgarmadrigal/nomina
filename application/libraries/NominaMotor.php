@@ -111,7 +111,7 @@ class NominaMotor {
      * @return array isr, subsidio, isrIrregular, retencion, ajuste (negativo si ya se retuvo de más)
      */
     public function isrAjustado($gravableAcumulado, $diasAcumulados, $retenidoPrevio, $irregular = 0, $salarioDiario = null,
-                                $irregularPrevio = 0, $isrIrregularPrevio = 0, $percepcionesMes = null, $mensualAcumulado = 0)
+                                $irregularPrevio = 0, $isrIrregularPrevio = 0, $percepcionesMes = null, $mensualAcumulado = 0, $diasTopeSM = null)
     {
         // $gravableAcumulado incluye $mensualAcumulado (lo de tipo mensual, que no se proporciona por días)
         $prop = $gravableAcumulado - $mensualAcumulado;
@@ -131,7 +131,7 @@ class NominaMotor {
         $irr = $this->isrIrregularAjuste($prop, $irregular, $diasAcumulados, $mensualAcumulado);
         // Art. 96 LISR: no se retiene a quien gana el salario mínimo y en el mes no percibe más que eso
         $sm = $this->parametro('SALARIO_MINIMO');
-        if ($sm > 0 && ($salarioDiario === null || $salarioDiario <= $sm) && ($percepcionesMes === null ? $gravableAcumulado : $percepcionesMes) + $irregularPrevio <= round($sm * $diasAcumulados, 2)) {
+        if ($sm > 0 && ($salarioDiario === null || $salarioDiario <= $sm) && ($percepcionesMes === null ? $gravableAcumulado : $percepcionesMes) + $irregularPrevio <= round($sm * ($diasTopeSM === null ? $diasAcumulados : $diasTopeSM), 2)) {
             return array('isr' => round($isr, 2), 'subsidio' => round($sub, 2), 'isrIrregular' => $irr,
                          'retencion' => $irr, 'ajuste' => 0.0, 'exentoSalarioMinimo' => 1);
         }
@@ -267,9 +267,19 @@ class NominaMotor {
         $v = $this->exprProducto($t, $p);
         while ($p < count($t) && $t[$p][0] === 'o' && ($t[$p][1] === '+' || $t[$p][1] === '-')) {
             $op = $t[$p++][1]; $w = $this->exprProducto($t, $p);
-            $v = $op === '+' ? $v + $w : $v - $w;
+            $v = self::f32($op === '+' ? $v + $w : $v - $w);
         }
         return $v;
+    }
+
+    /**
+     * Microsip evalúa las fórmulas en precisión simple (float de 32 bits) en cada operación y luego redondea normal:
+     * Infonavit 728.84 / 30.4 × 7 = 167.82499695 → 167.82 y 2726.12 / 30.4 × 7 = 627.72503662 → 627.73.
+     */
+    public static function f32($v)
+    {
+        $r = unpack('g', pack('g', (float) $v));
+        return $r[1];
     }
 
     private function exprProducto(array $t, &$p)
@@ -277,7 +287,7 @@ class NominaMotor {
         $v = $this->exprFactor($t, $p);
         while ($p < count($t) && $t[$p][0] === 'o' && ($t[$p][1] === '*' || $t[$p][1] === '/')) {
             $op = $t[$p++][1]; $w = $this->exprFactor($t, $p);
-            $v = $op === '*' ? $v * $w : ($w == 0 ? 0 : $v / $w);
+            $v = self::f32($op === '*' ? $v * $w : ($w == 0 ? 0 : $v / $w));
         }
         return $v;
     }
@@ -286,7 +296,7 @@ class NominaMotor {
     {
         if ($p >= count($t)) throw new Exception('Fórmula incompleta');
         $x = $t[$p++];
-        if ($x[0] === 'n') return $x[1];
+        if ($x[0] === 'n') return self::f32($x[1]);
         if ($x[1] === '-') return -$this->exprFactor($t, $p);
         if ($x[1] === '+') return $this->exprFactor($t, $p);
         if ($x[1] === '(') {

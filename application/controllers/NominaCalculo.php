@@ -68,6 +68,29 @@ class NominaCalculo extends CI_Controller {
         }
     }
 
+    /** Nómina proyectada: la semana siguiente a la última de Microsip, solo con lo que hay en el sistema (TXT, ajustes, asignaciones). */
+    public function proyectada()
+    {
+        ini_set('max_execution_time', 0);
+        $empresa = (int) $this->input->post('empresa');
+        if (!$empresa) { $this->json(array('exito' => 0, 'mensaje' => 'Elige la empresa.')); return; }
+        try {
+            $v = $this->NominaModel->nominaVirtual($empresa);
+            $r = $this->NominaModel->compararConceptos($empresa, 0, 'sistema', true, $v);
+            $filas = array();
+            foreach ($r['filas'] as $f) {
+                $c = array(); foreach ($f['det'] as $d) if (abs($d['importe']) >= 0.005) $c[] = array('clave' => $d['clave'], 'nombre' => $d['nombre'], 'nat' => $d['nat'], 'importe' => $d['importe']);
+                $filas[] = array('numero' => $f['numero'], 'nombre' => $f['nombre'], 'sd' => $f['sd'], 'diasTrab' => $f['diasTrab'], 'diasVac' => $f['diasVac'], 'faltas' => $f['faltas'],
+                                  'horasExt' => $f['horasExt'], 'percep' => $f['percepSis'], 'reten' => $f['retenSis'], 'neto' => $f['netoSis'], 'conceptos' => $c);
+            }
+            usort($filas, function ($a, $b) { return strcmp($a['numero'], $b['numero']); });
+            $con = array(); foreach ($r['conceptos'] as $c) if (abs($c['sis']) >= 0.005 && strpos($c['clave'], '·') === false) $con[] = array('clave' => $c['clave'], 'nombre' => $c['nombre'], 'importe' => $c['sis'], 'origen' => $c['origen']);
+            $this->json(array('exito' => 1, 'resumen' => $r['resumen'], 'conceptos' => $con, 'filas' => $filas));
+        } catch (Exception $e) {
+            $this->json(array('exito' => 0, 'mensaje' => $e->getMessage()));
+        }
+    }
+
     /** Calcula y guarda la nómina en el sistema (reemplaza la guardada si sigue abierta). */
     public function guardar()
     {

@@ -15,6 +15,7 @@
                         <select class="form-control form-control-sm" id="nkNomina" style="max-width:330px;"></select>
                         <button type="button" class="btn btn-info btn-sm" id="nkComparar"><i class="fa fa-balance-scale"></i> Calcular y comparar</button>
                         <button type="button" class="btn btn-success btn-sm" id="nkCompleto"><i class="fa fa-list-alt"></i> Cálculo completo</button>
+                        <button type="button" class="btn btn-warning btn-sm" id="nkProyectada" title="La semana siguiente a la última nómina de Microsip, calculada solo con lo del sistema: TXT de excepciones, ajustes de la semana y asignaciones"><i class="fa fa-forward"></i> Nómina proyectada</button>
                         <label class="mb-0 ml-2" title="De dónde salen días, vacaciones, faltas, horas extra y premios en el cálculo completo">Entradas:</label>
                         <select class="form-control form-control-sm" id="nkFuente" style="max-width:250px;">
                             <option value="microsip">Las que usó Microsip</option>
@@ -56,6 +57,28 @@
                                 <table class="table table-sm table-hover table-striped nk-tabla" id="nkEmpDif">
                                     <thead><tr><th>Núm.</th><th>Nombre</th><th>Concepto</th><th class="text-right">Sistema</th><th class="text-right">Microsip</th><th class="text-right">Dif.</th></tr></thead>
                                     <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div></div>
+
+                <div class="card" id="nkCardProy" style="display:none;"><div class="card-body">
+                    <div class="row">
+                        <div class="col-lg-4">
+                            <h5>Por concepto</h5>
+                            <div class="table-responsive nk-scroll">
+                                <table class="table table-sm table-hover table-striped nk-tabla" id="nkProyConceptos">
+                                    <thead><tr><th>Clave</th><th>Concepto</th><th class="text-right">Importe</th></tr></thead><tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="col-lg-8">
+                            <h5>Por empleado <small class="text-muted">(clic en el renglón para ver sus conceptos)</small></h5>
+                            <div class="table-responsive nk-scroll">
+                                <table class="table table-sm table-hover table-striped nk-tabla" id="nkProyEmp">
+                                    <thead><tr><th>Núm.</th><th>Nombre</th><th class="text-right">SD</th><th class="text-right">Días</th><th class="text-right">Vac.</th><th class="text-right">Faltas</th><th class="text-right">H. extra</th>
+                                        <th class="text-right">Percepciones</th><th class="text-right">Retenciones</th><th class="text-right">Neto</th></tr></thead><tbody></tbody>
                                 </table>
                             </div>
                         </div>
