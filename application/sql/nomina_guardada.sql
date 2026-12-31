@@ -93,3 +93,11 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_NomPagoDet_pago')
 CREATE INDEX IX_NomPagoDet_pago ON dbo.NomPagoDet (pago_id);
 GO
+
+-- 2026-12-31: para que el acumulado del mes (ajuste del ISR) salga de las nóminas guardadas
+IF COL_LENGTH('dbo.NomPago', 'mens') IS NULL
+ALTER TABLE dbo.NomPago ADD mens DECIMAL(14,2) NOT NULL CONSTRAINT DF_NomPago_mens DEFAULT 0;   -- gravable tipo mensual (VPA)
+GO
+IF COL_LENGTH('dbo.NomPago', 'hex') IS NULL
+ALTER TABLE dbo.NomPago ADD hex DECIMAL(14,2) NOT NULL CONSTRAINT DF_NomPago_hex DEFAULT 0;    -- exentos que no son fondo de ahorro ni horas extra
+GO

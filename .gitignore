@@ -43,3 +43,4 @@ application/config/licencia.php
 application/config/publicar.php
 tools/RelojSync/logs/
 tools/ReplicaSQL/conexiones.txt
+application/config/ipsofactura.php

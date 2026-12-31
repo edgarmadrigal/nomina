@@ -210,6 +210,24 @@ class NominaModel extends CI_Model {
             "(SELECT SUM(d.IMPORTE) FROM PAGOS_NOMINA_DET d JOIN CONCEPTOS_NO c ON c.CONCEPTO_NO_ID = d.CONCEPTO_NO_ID WHERE d.PAGO_NOMINA_ID = p.PAGO_NOMINA_ID AND c.ID_INTERNO = '9') AS IMSS " .
             "FROM PAGOS_NOMINA p JOIN EMPLEADOS e ON e.EMPLEADO_ID = p.EMPLEADO_ID WHERE p.NOMINA_ID IN ($ids)");
 
+        // Acumulado del mes desde el sistema: las nóminas anteriores del grupo que ya están guardadas (NomNomina) se toman
+        // de NomPago en lugar de PAGOS_NOMINA de Microsip
+        $acumSistema = 0;
+        $anteriores = array(); foreach ($grupo as $n) if ((int) $n['ID'] !== $nominaId) $anteriores[] = (int) $n['ID'];
+        if ($anteriores) {
+            $guardadas = array();
+            foreach ($this->db->query("SELECT id, nominaMicrosipId FROM dbo.NomNomina WHERE empresa_id = ? AND nominaMicrosipId IN (" . implode(',', $anteriores) . ")", array((int) $empresaId))->result_array() as $g)
+                $guardadas[(int) $g['nominaMicrosipId']] = (int) $g['id'];
+            if ($guardadas) {
+                $pagos = array_values(array_filter($pagos, function ($p) use ($guardadas) { return !isset($guardadas[(int) $p['NID']]); }));
+                $idsG = implode(',', array_keys($guardadas));
+                foreach ($this->db->query("SELECT n.nominaMicrosipId AS NID, p.empleadoMs AS EID, p.numero AS NUM, p.nombre AS NOMBRE, p.sd AS SD, p.sbc AS SBC, p.diasTrab AS DT, " .
+                         "p.percep AS TP, p.gravable AS TG, p.irregular AS IRR, p.mens AS MENS, p.hex AS HEX, p.isr AS ISR, p.imss AS IMSS " .
+                         "FROM dbo.NomPago p JOIN dbo.NomNomina n ON n.id = p.nomina_id WHERE n.empresa_id = ? AND n.nominaMicrosipId IN ($idsG)", array((int) $empresaId))->result_array() as $p) $pagos[] = $p;
+                $acumSistema = count($guardadas);
+            }
+        }
+
         $this->load->library('NominaMotor');
         $cfg = $this->configMicrosip($empresaId, $this->configMotor($this->fecha($sel['FF'])), $this->fecha($sel['FF']));
         $motor = new NominaMotor($cfg);
@@ -273,7 +291,9 @@ class NominaModel extends CI_Model {
             $irr = (float) $p['IRR'];
             $ord = (float) $p['TG'] - $irr;
             $sd = (float) $p['SD'];
-            $isr = $motor->isrAjustado($pv['grav'] + $ord, $pv['dias'] + $dias, $pv['isr'], $irr, $sd, $pv['irrEsp'], $pv['isrEsp'], $pv['tp'] + (float) $p['TP'] - (float) $p['HEX'] - $irr, $pv['mens'] + (float) $p['MENS']);
+            // Exención de salario mínimo (art. 96): Microsip la prueba con el GRAVABLE acumulado del mes + aguinaldo previo (las horas extra
+            // exentas no cuentan). Muestreo 2026-12-31 de 3,511 pagos de SM: 3,505 iguales (con las percepciones: 3,415).
+            $isr = $motor->isrAjustado($pv['grav'] + $ord, $pv['dias'] + $dias, $pv['isr'], $irr, $sd, $pv['irrEsp'], $pv['isrEsp'], null, $pv['mens'] + (float) $p['MENS']);
             // Salario mínimo sin parte variable: el patrón paga la cuota obrera (art. 36 LSS)
             // sin parte variable = el SBC no pasa del salario diario integrado con el % del último movimiento
             if (isset($variable[(int) $p['EID']])) { $vi = $variable[(int) $p['EID']]; $salMin = $sm > 0 && $sd <= $sm && (float) $p['SBC'] <= NominaMotor::r2($vi['sd'] * (1 + $vi['pi'] / 100)) + 0.001; }
@@ -291,6 +311,7 @@ class NominaModel extends CI_Model {
                 'isrSistema' => $isr['retencion'], 'isrMicrosip' => $isrMs, 'isrDif' => round($isr['retencion'] - $isrMs, 2),
                 'imssSistema' => $imssObrero, 'imssMicrosip' => $imssMs, 'imssDif' => round($imssObrero - $imssMs, 2),
                 'imssPatron' => $imss['patron'], 'salarioMinimo' => $salMin ? 1 : 0,
+                'percepMes' => round($pv['tp'] + (float) $p['TP'] - (float) $p['HEX'] - $irr, 2), 'topeSM' => round($sm * ($pv['dias'] + $dias), 2),   // exención de salario mínimo (informativo)
             );
             $res['empleados']++;
             if (abs($f['isrDif']) < 0.005) $res['isrOk']++;   // exacto al centavo
@@ -304,6 +325,8 @@ class NominaModel extends CI_Model {
         $res['periodo'] = $this->fecha($sel['FF']);
         $res['anioTarifa'] = $cfg['anioTarifa'];
         $res['avisos'] = $cfg['avisos'];
+        $res['acumSistema'] = $acumSistema;
+        if ($acumSistema) $res['avisos'][] = 'Acumulado del mes: ' . $acumSistema . ' de ' . (count($grupo) - 1) . ' nómina(s) anteriores del mes tomadas de las nóminas guardadas en el sistema; las demás, de Microsip.';
         return array('resumen' => $res, 'filas' => $filas);
     }
 
@@ -670,6 +693,9 @@ class NominaModel extends CI_Model {
         }
 
         $conceptos = array(); $filas = array(); $ok = 0;
+        // concepto de Microsip para cada ID_INTERNO (ISR 8, IMSS 9, saldo a favor A): el de clave menor
+        $porII = array();
+        foreach ($defs as $cid => $c) if (in_array($c['II'], array('8', '9', 'A'), true) && (!isset($porII[$c['II']]) || strcmp($c['CL'], $defs[$porII[$c['II']]]['CL']) < 0)) $porII[$c['II']] = $cid;
         $suma = function (&$t, $clave, $nombre, $ms, $sis, $origen) {
             if (!isset($t[$clave])) $t[$clave] = array('clave' => $clave, 'nombre' => $nombre, 'n' => 0, 'ok' => 0, 'ms' => 0, 'sis' => 0, 'origen' => array());
             $t[$clave]['n']++; $t[$clave]['ms'] += $ms; $t[$clave]['sis'] += $sis;
@@ -677,7 +703,7 @@ class NominaModel extends CI_Model {
             $t[$clave]['origen'][$origen] = 1;
         };
         foreach ($porPago as $eid => $x) {
-            $p = $x['p']; $difs = array(); $percep = 0; $reten = 0; $det = array();
+            $p = $x['p']; $difs = array(); $percep = 0; $reten = 0; $det = array(); $isrLinea = null;
             foreach ($x['lista'] as $c) {
                 $l = isset($x['lineas'][$c['cid']]) ? $x['lineas'][$c['cid']] : array('cuota' => 0.0, 'u' => 0.0, 'i' => 0.0, 'g' => 0.0, 'x' => 0.0);
                 $v = $x['r'][$c['clave']];
@@ -715,10 +741,17 @@ class NominaModel extends CI_Model {
                 // lo retenido en el año, con el ISR normal de esta nómina calculado por el sistema
                 $difAnual = $a['sinAjuste'] ? 0.0 : round($a['retenido'] - $isrMsPago + $f['isrSistema'] - $a['isrEjercicio'], 2);
             }
-            foreach ($x['lineas'] as $cid => $l) {
+            // ISR, IMSS y saldo a favor que el sistema calcula aunque Microsip no traiga el renglón (lo retuvo en 0)
+            $lineasAp = $x['lineas']; $hay = array();
+            foreach ($lineasAp as $cid => $l) if (isset($defs[$cid])) $hay[$defs[$cid]['II']] = 1;
+            if ($f) {
+                $faltan = array('8' => $f['isrSistema'] + ($difAnual !== null && $difAnual < 0 ? -$difAnual : 0), '9' => $f['imssSistema'], 'A' => $difAnual !== null ? max($difAnual, 0.0) : 0.0);
+                foreach ($faltan as $iiF => $v) if (!isset($hay[$iiF]) && abs($v) >= 0.005 && isset($porII[$iiF])) $lineasAp[$porII[$iiF]] = array('cuota' => 0.0, 'u' => 0.0, 'i' => 0.0, 'g' => 0.0, 'x' => 0.0);
+            }
+            foreach ($lineasAp as $cid => $l) {
                 if (!isset($defs[$cid]) || !in_array($defs[$cid]['II'], $aparte, true)) continue;
                 $c = $defs[$cid]; $ms = round($l['i'], 2);
-                if ($c['II'] === '8' && $f) $sis = round($f['isrSistema'] + ($difAnual !== null && $difAnual < 0 ? -$difAnual : 0), 2);
+                if ($c['II'] === '8' && $f) $sis = $isrLinea = round($f['isrSistema'] + ($difAnual !== null && $difAnual < 0 ? -$difAnual : 0), 2);
                 elseif ($c['II'] === 'A' && $difAnual !== null) $sis = max($difAnual, 0.0);
                 elseif ($c['II'] === '9' && $f) $sis = $f['imssSistema'];
                 elseif ($c['II'] === '7') $sis = 0.0;   // subsidio entregado: desde 2024 ya no se paga en efectivo
@@ -748,7 +781,8 @@ class NominaModel extends CI_Model {
                 $k = count($filas) - 1;
                 $filas[$k]['eid'] = (int) $eid; $filas[$k]['det'] = $det;
                 $filas[$k]['isr'] = $f ? array('gravable' => $f['gravable'], 'irregular' => $f['irregular'], 'isrTarifa' => $f['isrTarifa'], 'subsidio' => $f['subsidio'],
-                                             'acumGravable' => $f['acumGravable'], 'acumDias' => $f['acumDias'], 'isr' => $f['isrSistema'],
+                                             'acumGravable' => $f['acumGravable'], 'acumDias' => $f['acumDias'], 'isr' => $isrLinea !== null ? $isrLinea : $f['isrSistema'],
+                                             'mens' => $calc[$eid]['MENS'], 'hex' => $calc[$eid]['HEX'],
                                              'imss' => $f['imssSistema'], 'imssPatron' => $f['imssPatron']) : null;
             }
         }
@@ -813,15 +847,15 @@ class NominaModel extends CI_Model {
             $txt = function ($v) { return $v === null ? 'NULL' : "N'" . str_replace("'", "''", (string) $v) . "'"; };
             $vals = array();
             foreach ($r['filas'] as $x) {
-                $i = $x['isr'] ?: array('gravable' => 0, 'irregular' => 0, 'isrTarifa' => 0, 'subsidio' => 0, 'acumGravable' => 0, 'acumDias' => 0, 'isr' => 0, 'imss' => 0, 'imssPatron' => 0);
+                $i = $x['isr'] ?: array('gravable' => 0, 'irregular' => 0, 'isrTarifa' => 0, 'subsidio' => 0, 'acumGravable' => 0, 'acumDias' => 0, 'isr' => 0, 'imss' => 0, 'imssPatron' => 0, 'mens' => 0, 'hex' => 0);
                 $vals[] = '(' . implode(',', array($id, (int) $x['eid'], $txt(mb_substr($x['numero'], 0, 20)), $txt(mb_substr($x['nombre'], 0, 120)), $num($x['sd']), $num($x['sbc']),
                     $num($x['diasTrab']), $num($x['diasVac']), $num($x['faltas']), $num($x['horasExt']), $num($x['percepSis']), $num($x['retenSis']), $num($x['netoSis']),
                     $num($i['gravable']), $num($i['irregular']), $num($i['isrTarifa']), $num($i['subsidio']), $num($i['isr']), $num($i['imss']), $num($i['imssPatron']),
-                    $num($i['acumGravable']), $num($i['acumDias']), $num($x['netoMs']), count($x['difs']))) . ')';
+                    $num($i['acumGravable']), $num($i['acumDias']), $num($x['netoMs']), count($x['difs']), $num($i['mens']), $num($i['hex']))) . ')';
             }
             foreach (array_chunk($vals, 500) as $b) {
                 $this->ejecutar("INSERT INTO dbo.NomPago (nomina_id, empleadoMs, numero, nombre, sd, sbc, diasTrab, diasVac, faltas, horasExt, percep, reten, neto, gravable, irregular, " .
-                                "isrTarifa, subsidio, isr, imss, imssPatron, acumGravable, acumDias, netoMicrosip, difs) VALUES " . implode(',', $b));
+                                "isrTarifa, subsidio, isr, imss, imssPatron, acumGravable, acumDias, netoMicrosip, difs, mens, hex) VALUES " . implode(',', $b));
             }
             $pid = array();
             foreach ($this->db->query("SELECT id, empleadoMs FROM dbo.NomPago WHERE nomina_id = $id")->result_array() as $p) $pid[(int) $p['empleadoMs']] = (int) $p['id'];
